@@ -380,11 +380,17 @@ object BackSeatLyricsServer {
               min-height: 100vh;
               background: var(--bg);
             }
-            .connection {
+            .top-actions {
               position: absolute;
               top: max(12px, env(safe-area-inset-top));
               right: max(12px, env(safe-area-inset-right));
               z-index: 3;
+              display: flex;
+              flex-direction: column;
+              align-items: center;
+              gap: 8px;
+            }
+            .connection {
               color: var(--fg);
               background: var(--button-bg);
               border: 1px solid var(--button-stroke);
@@ -394,6 +400,34 @@ object BackSeatLyricsServer {
               font-weight: 700;
               line-height: 1;
               text-shadow: var(--shadow);
+            }
+            .icon-button {
+              width: 34px;
+              height: 34px;
+              display: inline-flex;
+              align-items: center;
+              justify-content: center;
+              color: var(--fg);
+              background: var(--button-bg);
+              border: 1px solid var(--button-stroke);
+              border-radius: 10px;
+              padding: 0;
+              cursor: pointer;
+              text-shadow: var(--shadow);
+              touch-action: manipulation;
+            }
+            .icon-button svg {
+              width: 20px;
+              height: 20px;
+              display: block;
+              pointer-events: none;
+            }
+            .icon-button .exit-icon { display: none; }
+            .icon-button.active .enter-icon { display: none; }
+            .icon-button.active .exit-icon { display: block; }
+            .icon-button:disabled,
+            .icon-button.unsupported {
+              display: none;
             }
             .time {
               position: absolute;
@@ -542,7 +576,23 @@ object BackSeatLyricsServer {
         </head>
         <body>
           <main>
-            <div id="connection" class="connection">Connecting</div>
+            <div class="top-actions">
+              <div id="connection" class="connection">Connecting</div>
+              <button id="fullscreen" class="icon-button" type="button" aria-label="Enter fullscreen" title="Fullscreen">
+                <svg class="enter-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M8 3H4a1 1 0 0 0-1 1v4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M16 3h4a1 1 0 0 1 1 1v4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M8 21H4a1 1 0 0 1-1-1v-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M16 21h4a1 1 0 0 0 1-1v-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <svg class="exit-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M8 3v4a1 1 0 0 1-1 1H3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M16 3v4a1 1 0 0 0 1 1h4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M8 21v-4a1 1 0 0 0-1-1H3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M16 21v-4a1 1 0 0 1 1-1h4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+            </div>
             <div id="time" class="time">--:-- / --:--</div>
             <section id="lyrics" class="lyrics" aria-live="polite">
               <div class="lyric-line active">No song playing</div>
@@ -566,7 +616,8 @@ object BackSeatLyricsServer {
               time: document.getElementById('time'),
               progress: document.getElementById('progress'),
               song: document.getElementById('song'),
-              saved: document.getElementById('saved')
+              saved: document.getElementById('saved'),
+              fullscreen: document.getElementById('fullscreen')
             };
             let lastLinesKey = '';
             let lastIndex = -1;
@@ -717,6 +768,67 @@ object BackSeatLyricsServer {
             window.addEventListener('resize', () => {
               fitActiveLyric(elements.lyrics.querySelector('.lyric-line.active'));
             });
+
+            function fullscreenElement() {
+              return document.fullscreenElement ||
+                document.webkitFullscreenElement ||
+                document.msFullscreenElement ||
+                null;
+            }
+
+            function fullscreenAvailable() {
+              return Boolean(
+                document.fullscreenEnabled ||
+                document.webkitFullscreenEnabled ||
+                document.msFullscreenEnabled ||
+                document.documentElement.requestFullscreen ||
+                document.documentElement.webkitRequestFullscreen ||
+                document.documentElement.msRequestFullscreen
+              );
+            }
+
+            function updateFullscreenButton() {
+              if (!elements.fullscreen) return;
+              const active = Boolean(fullscreenElement());
+              elements.fullscreen.classList.toggle('active', active);
+              elements.fullscreen.setAttribute(
+                'aria-label',
+                active ? 'Exit fullscreen' : 'Enter fullscreen'
+              );
+              elements.fullscreen.title = active ? 'Exit fullscreen' : 'Fullscreen';
+            }
+
+            async function toggleFullscreen() {
+              const root = document.documentElement;
+              try {
+                if (fullscreenElement()) {
+                  const exit = document.exitFullscreen ||
+                    document.webkitExitFullscreen ||
+                    document.msExitFullscreen;
+                  if (exit) await exit.call(document);
+                } else {
+                  const request = root.requestFullscreen ||
+                    root.webkitRequestFullscreen ||
+                    root.msRequestFullscreen;
+                  if (request) await request.call(root);
+                }
+              } catch (error) {
+                console.warn('Fullscreen request failed', error);
+              } finally {
+                updateFullscreenButton();
+              }
+            }
+
+            if (fullscreenAvailable()) {
+              elements.fullscreen.addEventListener('click', toggleFullscreen);
+              document.addEventListener('fullscreenchange', updateFullscreenButton);
+              document.addEventListener('webkitfullscreenchange', updateFullscreenButton);
+              document.addEventListener('MSFullscreenChange', updateFullscreenButton);
+              updateFullscreenButton();
+            } else {
+              elements.fullscreen.classList.add('unsupported');
+              elements.fullscreen.disabled = true;
+            }
 
             async function poll() {
               try {
