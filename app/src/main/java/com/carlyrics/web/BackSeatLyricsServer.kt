@@ -1,9 +1,11 @@
 package com.carlyrics.web
 
+import android.content.Context
 import android.os.SystemClock
 import com.carlyrics.car.LyricsDisplaySettings
 import com.carlyrics.lyrics.CurrentLyric
 import com.carlyrics.media.MediaState
+import com.carlyrics.media.TrackInfo
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.InputStreamReader
@@ -15,6 +17,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.util.Collections
 import kotlin.math.roundToInt
 
@@ -37,11 +40,15 @@ object BackSeatLyricsServer {
     var lastError: String? = null
         private set
 
+    @Volatile
+    private var appContext: Context? = null
+
     val isRunning: Boolean
         get() = shouldRun && serverSocket?.isClosed == false && worker?.isAlive == true
 
-    fun start() {
+    fun start(context: Context? = null) {
         synchronized(lock) {
+            context?.applicationContext?.let { appContext = it }
             if (shouldRun && worker?.isAlive == true) return
             shouldRun = true
             lastError = null
@@ -136,15 +143,17 @@ object BackSeatLyricsServer {
                 if (line.isEmpty()) break
             }
 
-            val path = requestLine
+            val requestTarget = requestLine
                 .split(' ')
                 .getOrNull(1)
-                ?.substringBefore('?')
                 ?: "/"
+            val path = requestTarget.substringBefore('?')
+            val query = requestTarget.substringAfter('?', "")
 
             val response = when (path) {
                 "/", "/index.html" -> Response("text/html; charset=utf-8", htmlPage())
                 "/state" -> Response("application/json; charset=utf-8", stateJson())
+                "/offset" -> Response("application/json; charset=utf-8", adjustOffsetJson(query))
                 "/favicon.ico" -> Response("text/plain; charset=utf-8", "", "404 Not Found")
                 else -> Response("text/plain; charset=utf-8", "Not found", "404 Not Found")
             }
@@ -171,12 +180,19 @@ object BackSeatLyricsServer {
 
     private fun stateJson(): String {
         val track = MediaState.current
+        val nowElapsedMillis = SystemClock.elapsedRealtime()
+        val offsetMillis = offsetFor(track)
+        val playbackSnapshot = CurrentLyric.snapshotFor(
+            track,
+            nowElapsedMillis
+        )
         val snapshot = CurrentLyric.snapshotFor(
             track,
-            SystemClock.elapsedRealtime()
+            // Back-seat offset is local to this web response; do not mutate MediaState.
+            nowElapsedMillis + offsetMillis
         )
-        val positionMillis = snapshot.positionMillis
-        val durationMillis = snapshot.durationMillis
+        val positionMillis = playbackSnapshot.positionMillis
+        val durationMillis = playbackSnapshot.durationMillis
         val songLabel = listOfNotNull(
             track?.title,
             track?.artist
@@ -235,9 +251,89 @@ object BackSeatLyricsServer {
             append("\"lyricsSavedOnDevice\":")
             append(track?.lyricsSavedOnDevice == true)
             append(',')
+            append("\"lyricOffsetMillis\":")
+            append(offsetMillis)
+            append(',')
             appendJsonField("serverStatus", "live")
             append('}')
         }
+    }
+
+    private fun adjustOffsetJson(query: String): String {
+        val delta = queryLong(query, "delta") ?: 0L
+        val track = MediaState.current
+        val newOffset = adjustOffsetFor(track, delta)
+        return "{\"lyricOffsetMillis\":$newOffset}"
+    }
+
+    private fun offsetFor(track: TrackInfo?): Long {
+        val key = songOffsetKey(track) ?: return 0L
+        return offsetPrefs()?.getLong(offsetPrefKey(key), 0L) ?: 0L
+    }
+
+    private fun adjustOffsetFor(track: TrackInfo?, deltaMillis: Long): Long {
+        val key = songOffsetKey(track) ?: return 0L
+        val prefs = offsetPrefs() ?: return 0L
+        val prefKey = offsetPrefKey(key)
+        val newOffset = (prefs.getLong(prefKey, 0L) + deltaMillis)
+            .coerceIn(MIN_LYRIC_OFFSET_MILLIS, MAX_LYRIC_OFFSET_MILLIS)
+
+        prefs.edit().apply {
+            if (newOffset == 0L) {
+                remove(prefKey)
+            } else {
+                putLong(prefKey, newOffset)
+            }
+        }.apply()
+
+        return newOffset
+    }
+
+    private fun offsetPrefs() =
+        appContext?.getSharedPreferences(OFFSET_PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun offsetPrefKey(songKey: String): String =
+        OFFSET_PREF_PREFIX + sha1(songKey)
+
+    private fun songOffsetKey(track: TrackInfo?): String? {
+        track ?: return null
+        val title = normalize(track.title)
+        if (title.isEmpty()) return null
+        return listOf(
+            title,
+            normalize(track.artist),
+            track.durationMillis?.let { duration -> ((duration + 500L) / 1_000L).toString() }
+                .orEmpty()
+        ).joinToString("|")
+    }
+
+    private fun queryLong(query: String, name: String): Long? =
+        query
+            .split('&')
+            .asSequence()
+            .mapNotNull { part ->
+                val key = part.substringBefore('=', "")
+                val value = part.substringAfter('=', "")
+                if (key == name) value.toLongOrNull() else null
+            }
+            .firstOrNull()
+
+    private fun normalize(value: String?): String =
+        stripLosslessSuffix(value)
+            ?.lowercase()
+            ?.replace(Regex("\\s+"), " ")
+            .orEmpty()
+
+    private fun stripLosslessSuffix(value: String?): String? =
+        value
+            ?.trim()
+            ?.replace(LOSSLESS_SUFFIX_REGEX, "")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
+    private fun sha1(value: String): String {
+        val bytes = MessageDigest.getInstance("SHA-1").digest(value.toByteArray(Charsets.UTF_8))
+        return bytes.joinToString("") { byte -> "%02x".format(byte) }
     }
 
     private fun StringBuilder.appendJsonField(name: String, value: String) {
@@ -346,6 +442,7 @@ object BackSeatLyricsServer {
               --bg: #0a0a0a;
               --fg: #ffffff;
               --muted: rgba(255, 255, 255, 0.54);
+              --lyric-muted: rgba(255, 255, 255, 0.76);
               --faint: rgba(255, 255, 255, 0.20);
               --button-bg: rgba(0, 0, 0, 0.66);
               --button-stroke: rgba(255, 255, 255, 0.54);
@@ -368,6 +465,7 @@ object BackSeatLyricsServer {
               --bg: #ffffff;
               --fg: #000000;
               --muted: rgba(0, 0, 0, 0.54);
+              --lyric-muted: rgba(0, 0, 0, 0.70);
               --faint: rgba(0, 0, 0, 0.12);
               --button-bg: rgba(255, 255, 255, 0.86);
               --button-stroke: rgba(0, 0, 0, 0.36);
@@ -429,6 +527,27 @@ object BackSeatLyricsServer {
             .icon-button.unsupported {
               display: none;
             }
+            .offset-button,
+            .offset-value {
+              min-width: 64px;
+              color: var(--fg);
+              background: var(--button-bg);
+              border: 1px solid var(--button-stroke);
+              border-radius: 10px;
+              padding: 7px 10px;
+              font-size: clamp(12px, 2vw, 14px);
+              font-weight: 800;
+              line-height: 1;
+              text-align: center;
+              text-shadow: var(--shadow);
+            }
+            .offset-button {
+              cursor: pointer;
+              touch-action: manipulation;
+            }
+            .offset-value {
+              color: var(--muted);
+            }
             .time {
               position: absolute;
               top: max(12px, env(safe-area-inset-top));
@@ -460,7 +579,7 @@ object BackSeatLyricsServer {
               width: min(100%, 1500px);
               margin: 0 auto;
               padding: clamp(9px, 2vh, 18px) 0;
-              color: var(--muted);
+              color: var(--lyric-muted);
               font-weight: 750;
               font-size: clamp(20px, 5vmin, 44px);
               line-height: 1.08;
@@ -473,7 +592,7 @@ object BackSeatLyricsServer {
                 font-size 420ms cubic-bezier(0.22, 1, 0.36, 1),
                 opacity 420ms cubic-bezier(0.22, 1, 0.36, 1),
                 transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
-              opacity: 0.70;
+              opacity: 0.86;
               transform: scale(0.985);
               will-change: color, font-size, opacity, transform;
             }
@@ -578,6 +697,9 @@ object BackSeatLyricsServer {
           <main>
             <div class="top-actions">
               <div id="connection" class="connection">Connecting</div>
+              <button id="offsetMinus" class="offset-button" type="button" aria-label="Decrease lyric offset by 0.1 seconds" title="Decrease lyric offset by 0.1 seconds">-0.1s</button>
+              <button id="offsetPlus" class="offset-button" type="button" aria-label="Increase lyric offset by 0.1 seconds" title="Increase lyric offset by 0.1 seconds">+0.1s</button>
+              <div id="offsetValue" class="offset-value">0.0s</div>
               <button id="fullscreen" class="icon-button" type="button" aria-label="Enter fullscreen" title="Fullscreen">
                 <svg class="enter-icon" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M8 3H4a1 1 0 0 0-1 1v4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -617,6 +739,9 @@ object BackSeatLyricsServer {
               progress: document.getElementById('progress'),
               song: document.getElementById('song'),
               saved: document.getElementById('saved'),
+              offsetMinus: document.getElementById('offsetMinus'),
+              offsetPlus: document.getElementById('offsetPlus'),
+              offsetValue: document.getElementById('offsetValue'),
               fullscreen: document.getElementById('fullscreen')
             };
             let lastLinesKey = '';
@@ -631,6 +756,7 @@ object BackSeatLyricsServer {
               elements.connection.textContent = 'Live';
               elements.song.textContent = data.songLabel || data.title || 'No song playing';
               elements.saved.classList.toggle('visible', Boolean(data.lyricsSavedOnDevice));
+              updateOffsetValue(Number(data.lyricOffsetMillis) || 0);
 
               const position = data.positionText || '--:--';
               const duration = data.durationText || '--:--';
@@ -769,6 +895,26 @@ object BackSeatLyricsServer {
               fitActiveLyric(elements.lyrics.querySelector('.lyric-line.active'));
             });
 
+            function updateOffsetValue(offsetMillis) {
+              const seconds = offsetMillis / 1000;
+              const prefix = seconds > 0 ? '+' : '';
+              elements.offsetValue.textContent = prefix + seconds.toFixed(1) + 's';
+            }
+
+            async function changeOffset(deltaMillis) {
+              try {
+                const response = await fetch('/offset?delta=' + deltaMillis, { cache: 'no-store' });
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                const data = await response.json();
+                updateOffsetValue(Number(data.lyricOffsetMillis) || 0);
+              } catch (error) {
+                console.warn('Offset update failed', error);
+              }
+            }
+
+            elements.offsetMinus.addEventListener('click', () => changeOffset(-100));
+            elements.offsetPlus.addEventListener('click', () => changeOffset(100));
+
             function fullscreenElement() {
               return document.fullscreenElement ||
                 document.webkitFullscreenElement ||
@@ -866,4 +1012,10 @@ object BackSeatLyricsServer {
     private const val ALBUM_GLOW_TINT_WEIGHT = 0.85f
     private const val ALBUM_GLOW_STRONG_ALPHA = 0.58f
     private const val ALBUM_GLOW_SOFT_ALPHA = 0.34f
+    private const val MIN_LYRIC_OFFSET_MILLIS = -30_000L
+    private const val MAX_LYRIC_OFFSET_MILLIS = 30_000L
+    private const val OFFSET_PREFS_NAME = "back_seat_lyric_offsets"
+    private const val OFFSET_PREF_PREFIX = "song_"
+    private val LOSSLESS_SUFFIX_REGEX =
+        Regex("""(?i)(?:\s*[-|/.â€¢Â·]\s*|\s+)\(?lossless\)?$""")
 }

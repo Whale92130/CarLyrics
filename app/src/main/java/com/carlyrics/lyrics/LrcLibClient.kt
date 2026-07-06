@@ -16,6 +16,21 @@ data class LyricsQuery(
     val durationSeconds: Long?
 )
 
+data class LyricsSearchResult(
+    val id: Long?,
+    val trackName: String,
+    val artistName: String?,
+    val albumName: String?,
+    val durationSeconds: Long?,
+    val state: LyricsState
+) {
+    val synced: Boolean
+        get() = (state as? LyricsState.Found)?.synced == true
+
+    val lineCount: Int
+        get() = (state as? LyricsState.Found)?.lines?.size ?: 0
+}
+
 /**
  * Looks up lyrics on LRCLIB (https://lrclib.net/docs).
  *
@@ -63,6 +78,42 @@ class LrcLibClient(
             cache?.put(query, state)
         }
         return state
+    }
+
+    fun searchLyricsSets(query: LyricsQuery): List<LyricsSearchResult> {
+        if (query.trackName.isBlank()) return emptyList()
+
+        Log.d(TAG, "Searching LRCLIB lyric sets for ${query.debugSummary()}")
+        val records = mutableListOf<JSONObject>()
+
+        if (!query.artistName.isNullOrBlank()) {
+            records += search(
+                trackName = query.trackName,
+                artistName = query.artistName,
+                albumName = null
+            )
+        }
+
+        if (!query.albumName.isNullOrBlank()) {
+            records += search(
+                trackName = query.trackName,
+                artistName = null,
+                albumName = query.albumName
+            )
+        }
+
+        records += search(
+            trackName = query.trackName,
+            artistName = null,
+            albumName = null
+        )
+
+        val unique = records
+            .filter { record -> record.hasUsableLyrics() }
+            .distinctBy { record -> record.uniqueKey() }
+
+        return rankRecords(unique, query)
+            .mapNotNull { record -> record.toLyricsSearchResult() }
     }
 
     private fun findBest(query: LyricsQuery): JSONObject? {
@@ -125,15 +176,40 @@ class LrcLibClient(
         val usable = records.filter { it.hasUsableLyrics() }
         if (usable.isEmpty()) return null
 
+        return rankRecords(usable, query).firstOrNull()
+    }
+
+    private fun rankRecords(records: List<JSONObject>, query: LyricsQuery): List<JSONObject> {
         val target = query.durationSeconds
-        return usable.minWithOrNull(
+        return records.sortedWith(
             compareBy(
-                { record ->
-                    if (target == null) 0L
-                    else record.optDurationSeconds()?.let { abs(it - target) } ?: Long.MAX_VALUE
-                },
-                { record -> if (record.hasSyncedLyrics()) 0 else 1 }
+                { record -> durationDistance(record, target) },
+                { record -> if (record.hasSyncedLyrics()) 0 else 1 },
+                { record -> if (record.optBoolean("instrumental", false)) 1 else 0 },
+                { record -> record.optNullableString("trackName", "track_name", "name").orEmpty() },
+                { record -> record.optNullableString("artistName", "artist_name").orEmpty() }
             )
+        )
+    }
+
+    private fun durationDistance(record: JSONObject, target: Long?): Long =
+        if (target == null) {
+            0L
+        } else {
+            record.optDurationSeconds()?.let { abs(it - target) } ?: Long.MAX_VALUE
+        }
+
+    private fun JSONObject.toLyricsSearchResult(): LyricsSearchResult? {
+        val state = toLyricsState()
+        if (state !is LyricsState.Found && state !is LyricsState.Instrumental) return null
+
+        return LyricsSearchResult(
+            id = optLong("id", -1L).takeIf { it >= 0L },
+            trackName = optNullableString("trackName", "track_name", "name") ?: return null,
+            artistName = optNullableString("artistName", "artist_name"),
+            albumName = optNullableString("albumName", "album_name"),
+            durationSeconds = optDurationSeconds(),
+            state = state
         )
     }
 
@@ -266,6 +342,18 @@ class LrcLibClient(
         optBoolean("instrumental", false) ||
             hasSyncedLyrics() ||
             !optNullableString("plainLyrics", "plain_lyrics").isNullOrBlank()
+
+    private fun JSONObject.uniqueKey(): String =
+        optLong("id", -1L)
+            .takeIf { it >= 0L }
+            ?.let { "id:$it" }
+            ?: listOf(
+                optNullableString("trackName", "track_name", "name").orEmpty().lowercase(),
+                optNullableString("artistName", "artist_name").orEmpty().lowercase(),
+                optNullableString("albumName", "album_name").orEmpty().lowercase(),
+                optDurationSeconds()?.toString().orEmpty(),
+                if (hasSyncedLyrics()) "synced" else "plain"
+            ).joinToString("|")
 
     private fun JSONObject.debugSummary(): String {
         val id = optLong("id", -1L).takeIf { it >= 0L }?.toString() ?: "?"
