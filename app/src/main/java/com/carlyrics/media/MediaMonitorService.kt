@@ -19,6 +19,8 @@ import com.carlyrics.lyrics.LrcLibClient
 import com.carlyrics.lyrics.LyricsCache
 import com.carlyrics.lyrics.LyricsQuery
 import com.carlyrics.lyrics.LyricsState
+import com.carlyrics.web.BackSeatLyricsSettings
+import com.carlyrics.web.FirebaseLyricsPublisher
 import kotlin.math.abs
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -62,6 +64,9 @@ class MediaMonitorService : NotificationListenerService() {
     private val resyncListener = LyricsResync.Listener {
         mainHandler.post { resyncLyricsWithoutFetch() }
     }
+    private val backSeatSettingsListener = BackSeatLyricsSettings.Listener { liveSiteEnabled, _ ->
+        mainHandler.post { updateFirebasePublishing(liveSiteEnabled) }
+    }
 
     private var attached: MediaController? = null
     private var lyricsRequest: Future<*>? = null
@@ -92,6 +97,7 @@ class MediaMonitorService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         Log.d(TAG, "Notification listener connected; wiring MediaSessionManager")
+        BackSeatLyricsSettings.observe(applicationContext, backSeatSettingsListener)
         try {
             sessionManager.addOnActiveSessionsChangedListener(
                 sessionsChangedListener,
@@ -107,18 +113,22 @@ class MediaMonitorService : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         Log.d(TAG, "Notification listener disconnected")
+        FirebaseLyricsPublisher.stop()
         runCatching {
             sessionManager.removeOnActiveSessionsChangedListener(sessionsChangedListener)
         }
         AppReset.stopObserving(resetListener)
         LyricsResync.stopObserving(resyncListener)
+        BackSeatLyricsSettings.stopObserving(backSeatSettingsListener)
         detach()
         clearTrack()
     }
 
     override fun onDestroy() {
+        FirebaseLyricsPublisher.stop()
         AppReset.stopObserving(resetListener)
         LyricsResync.stopObserving(resyncListener)
+        BackSeatLyricsSettings.stopObserving(backSeatSettingsListener)
         cancelTrackStartPositionSync()
         cancelPeriodicPositionSync()
         lyricsRequest?.cancel(true)
@@ -147,6 +157,14 @@ class MediaMonitorService : NotificationListenerService() {
         MediaControls.setController(best)
         best.registerCallback(controllerCallback)
         publish(best.packageName, best.metadata, best.playbackState)
+    }
+
+    private fun updateFirebasePublishing(liveSiteEnabled: Boolean) {
+        if (liveSiteEnabled) {
+            FirebaseLyricsPublisher.start(applicationContext)
+        } else {
+            FirebaseLyricsPublisher.stop()
+        }
     }
 
     private fun detach() {
@@ -201,6 +219,7 @@ class MediaMonitorService : NotificationListenerService() {
             artist = cleanArtist,
             album = album?.trim()?.takeIf { it.isNotEmpty() },
             durationMillis = durationMillis,
+            isPlaying = isPlaying(playbackState),
             playbackPositionMillis = playbackPositionMillis(playbackState),
             playbackSpeed = playbackState?.playbackSpeed ?: 0f,
             playbackUpdatedAtElapsedMillis = playbackState?.lastPositionUpdateTime
@@ -475,6 +494,9 @@ class MediaMonitorService : NotificationListenerService() {
         val position = playbackState?.position ?: return null
         return position.takeIf { it != PlaybackState.PLAYBACK_POSITION_UNKNOWN && it >= 0L }
     }
+
+    private fun isPlaying(playbackState: PlaybackState?): Boolean =
+        playbackState?.state == PlaybackState.STATE_PLAYING
 
     private fun extractAlbumColors(metadata: MediaMetadata): List<Int> {
         val bitmap = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)

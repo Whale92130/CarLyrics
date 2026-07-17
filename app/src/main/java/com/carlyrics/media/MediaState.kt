@@ -13,6 +13,7 @@ data class TrackInfo(
     val artist: String?,
     val album: String?,
     val durationMillis: Long?,
+    val isPlaying: Boolean = false,
     val playbackPositionMillis: Long?,
     val playbackSpeed: Float,
     val playbackUpdatedAtElapsedMillis: Long,

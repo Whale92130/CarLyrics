@@ -19,6 +19,7 @@ import java.net.SocketException
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.Collections
+import java.util.concurrent.CopyOnWriteArraySet
 import kotlin.math.roundToInt
 
 object BackSeatLyricsServer {
@@ -43,12 +44,18 @@ object BackSeatLyricsServer {
     @Volatile
     private var appContext: Context? = null
 
+    private val offsetListeners = CopyOnWriteArraySet<OffsetListener>()
+
     val isRunning: Boolean
         get() = shouldRun && serverSocket?.isClosed == false && worker?.isAlive == true
 
+    fun initialize(context: Context) {
+        appContext = context.applicationContext
+    }
+
     fun start(context: Context? = null) {
         synchronized(lock) {
-            context?.applicationContext?.let { appContext = it }
+            context?.let(::initialize)
             if (shouldRun && worker?.isAlive == true) return
             shouldRun = true
             lastError = null
@@ -100,6 +107,17 @@ object BackSeatLyricsServer {
         } catch (_: SocketException) {
             null
         }
+
+    fun lyricOffsetFor(track: TrackInfo?): Long = offsetFor(track)
+
+    fun observeOffsets(listener: OffsetListener) {
+        offsetListeners.add(listener)
+        listener.onOffsetChanged(MediaState.current, lyricOffsetFor(MediaState.current))
+    }
+
+    fun stopObservingOffsets(listener: OffsetListener) {
+        offsetListeners.remove(listener)
+    }
 
     private fun runServer() {
         val socket = ServerSocket()
@@ -286,6 +304,7 @@ object BackSeatLyricsServer {
             }
         }.apply()
 
+        offsetListeners.forEach { listener -> listener.onOffsetChanged(track, newOffset) }
         return newOffset
     }
 
@@ -1004,6 +1023,10 @@ object BackSeatLyricsServer {
         val body: String,
         val status: String = "200 OK"
     )
+
+    fun interface OffsetListener {
+        fun onOffsetChanged(track: TrackInfo?, offsetMillis: Long)
+    }
 
     private const val CLIENT_TIMEOUT_MILLIS = 2_000
     private const val DARK_TEXT_COLOR = 0xFFFFFFFF.toInt()

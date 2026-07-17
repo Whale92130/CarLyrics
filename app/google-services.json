@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "122138758607",
+    "firebase_url": "https://carlyrics-43e3c-default-rtdb.firebaseio.com",
+    "project_id": "carlyrics-43e3c",
+    "storage_bucket": "carlyrics-43e3c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:122138758607:android:77a0e2f4c140cdb28b56ba",
+        "android_client_info": {
+          "package_name": "com.carlyrics"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBF1ZsZl6WiWNcYz3fUjJZNfQ-pWMzGzXU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

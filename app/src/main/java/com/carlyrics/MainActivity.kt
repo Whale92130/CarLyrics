@@ -26,6 +26,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
 import com.carlyrics.lyrics.CachedLyricsEntry
 import com.carlyrics.lyrics.CurrentLyric
 import com.carlyrics.lyrics.LrcLibClient
@@ -36,6 +37,9 @@ import com.carlyrics.lyrics.LyricsState
 import com.carlyrics.media.MediaState
 import com.carlyrics.media.MediaMonitorService
 import com.carlyrics.web.BackSeatLyricsServer
+import com.carlyrics.web.BackSeatLyricsSettings
+import com.carlyrics.web.FirebaseLyricsPublisher
+import com.google.android.material.R as MaterialR
 import java.text.DateFormat
 import java.util.Date
 import java.util.concurrent.Executors
@@ -70,11 +74,28 @@ class MainActivity : AppCompatActivity() {
     private var showingDetail = false
     private var shareStatusRunnable: Runnable? = null
 
+    private val backgroundColor: Int
+        get() = themeColor(MaterialR.attr.colorSurface, FALLBACK_BACKGROUND_COLOR)
+    private val cardColor: Int
+        get() = themeColor(MaterialR.attr.colorSurfaceVariant, FALLBACK_CARD_COLOR)
+    private val outlineColor: Int
+        get() = themeColor(MaterialR.attr.colorOutline, FALLBACK_OUTLINE_COLOR)
+    private val primaryTextColor: Int
+        get() = themeColor(MaterialR.attr.colorOnSurface, FALLBACK_PRIMARY_TEXT_COLOR)
+    private val secondaryTextColor: Int
+        get() = themeColor(MaterialR.attr.colorOnSurfaceVariant, FALLBACK_SECONDARY_TEXT_COLOR)
+    private val mutedTextColor: Int
+        get() = blendColors(secondaryTextColor, backgroundColor, 0.82f)
+    private val primaryButtonColor: Int
+        get() = themeColor(MaterialR.attr.colorPrimaryContainer, FALLBACK_PRIMARY_BUTTON_COLOR)
+    private val primaryButtonTextColor: Int
+        get() = themeColor(MaterialR.attr.colorOnPrimaryContainer, FALLBACK_PRIMARY_BUTTON_TEXT_COLOR)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         supportActionBar?.hide()
-        window.statusBarColor = BACKGROUND_COLOR
-        window.navigationBarColor = BACKGROUND_COLOR
+        window.statusBarColor = backgroundColor
+        window.navigationBarColor = backgroundColor
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {
@@ -257,11 +278,11 @@ class MainActivity : AppCompatActivity() {
         }
         val statusText = bodyText(
             "Ready",
-            SECONDARY_TEXT_COLOR,
+            secondaryTextColor,
             topMarginDp = 16
         )
         val logText = TextView(this).apply {
-            setTextColor(MUTED_TEXT_COLOR)
+            setTextColor(mutedTextColor)
             textSize = 13f
             setLineSpacing(4.dp().toFloat(), 1.0f)
         }
@@ -307,55 +328,113 @@ class MainActivity : AppCompatActivity() {
             ) { showList() }
         )
 
-        val statusText = bodyText(
+        val liveStatusText = bodyText(
             "",
-            SECONDARY_TEXT_COLOR,
+            secondaryTextColor,
             topMarginDp = 0
         ).apply {
             maxLines = 4
         }
+        val localStatusText = bodyText(
+            "",
+            secondaryTextColor,
+            topMarginDp = 14
+        ).apply {
+            maxLines = 4
+        }
         val urlText = TextView(this).apply {
-            setTextColor(PRIMARY_TEXT_COLOR)
-            textSize = 24f
+            setTextColor(primaryTextColor)
+            textSize = 22f
             typeface = Typeface.DEFAULT_BOLD
             setTextIsSelectable(true)
             setPadding(0, 10.dp(), 0, 8.dp())
         }
         val currentTrackText = bodyText(
             "",
-            MUTED_TEXT_COLOR,
+            mutedTextColor,
             topMarginDp = 18
         ).apply {
             maxLines = 5
         }
-        val toggleButton = primaryButton("") { view ->
-            val button = view as Button
-            if (BackSeatLyricsServer.isRunning) {
-                BackSeatLyricsServer.stop()
-            } else {
-                BackSeatLyricsServer.start(applicationContext)
+        val liveSwitch = SwitchCompat(this).apply {
+            isChecked = BackSeatLyricsSettings.liveSiteEnabled(this@MainActivity)
+            setOnCheckedChangeListener { button, enabled ->
+                if (!button.isPressed) return@setOnCheckedChangeListener
+                BackSeatLyricsSettings.setLiveSiteEnabled(applicationContext, enabled)
+                if (enabled) {
+                    FirebaseLyricsPublisher.start(applicationContext)
+                } else {
+                    FirebaseLyricsPublisher.stop()
+                }
+                updateBackSeatLyricsViews(
+                    liveStatusText,
+                    localStatusText,
+                    urlText,
+                    currentTrackText,
+                    liveSwitch = this,
+                    localSwitch = null
+                )
             }
-            mainHandler.postDelayed({
-                updateBackSeatLyricsViews(statusText, urlText, currentTrackText, button)
-            }, SERVER_STATUS_REFRESH_AFTER_TOGGLE_MILLIS)
+        }
+        val localSwitch = SwitchCompat(this).apply {
+            isChecked = BackSeatLyricsSettings.localHostingEnabled(this@MainActivity)
+            setOnCheckedChangeListener { button, enabled ->
+                if (!button.isPressed) return@setOnCheckedChangeListener
+                BackSeatLyricsSettings.setLocalHostingEnabled(applicationContext, enabled)
+                if (enabled) {
+                    BackSeatLyricsServer.start(applicationContext)
+                } else {
+                    BackSeatLyricsServer.stop()
+                }
+                mainHandler.postDelayed({
+                    updateBackSeatLyricsViews(
+                        liveStatusText,
+                        localStatusText,
+                        urlText,
+                        currentTrackText,
+                        liveSwitch,
+                        this
+                    )
+                }, SERVER_STATUS_REFRESH_AFTER_TOGGLE_MILLIS)
+            }
+        }
+
+        if (BackSeatLyricsSettings.liveSiteEnabled(this)) {
+            FirebaseLyricsPublisher.start(applicationContext)
+        }
+        if (BackSeatLyricsSettings.localHostingEnabled(this)) {
+            BackSeatLyricsServer.start(applicationContext)
+        }
+
+        val liveSwitchRow = switchRow(
+            title = "Live website sync",
+            subtitle = "Publish the current song and lyric timing to Firebase.",
+            switch = liveSwitch
+        )
+        val localSwitchRow = switchRow(
+            title = "Local hotspot hosting",
+            subtitle = "Serve the local viewer from this phone.",
+            switch = localSwitch
+        )
+
+        val helperText = bodyText(
+            "Use Live website sync for the GitHub Pages viewer. Use Local hotspot hosting for passengers connected to this phone's hotspot.",
+            secondaryTextColor,
+            topMarginDp = 18
+        ).apply {
+            maxLines = 5
         }
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(22.dp(), 10.dp(), 22.dp(), 32.dp())
-            addView(statusText)
+            addView(liveSwitchRow)
+            addView(liveStatusText)
+            addView(localSwitchRow, topMarginParams(18))
+            addView(localStatusText)
             addView(urlText)
-            addView(toggleButton, topMarginParams(14))
             addView(currentTrackText)
-            addView(
-                bodyText(
-                    "Connect other devices to this phone's hotspot and open the URL above.",
-                    SECONDARY_TEXT_COLOR,
-                    topMarginDp = 18
-                ).apply {
-                    maxLines = 4
-                }
-            )
+            addView(helperText)
         }
 
         root.addView(
@@ -371,30 +450,58 @@ class MainActivity : AppCompatActivity() {
             weightedContentParams()
         )
         setContentView(root)
-        updateBackSeatLyricsViews(statusText, urlText, currentTrackText, toggleButton)
-        startShareStatusUpdates(statusText, urlText, currentTrackText, toggleButton)
+        updateBackSeatLyricsViews(
+            liveStatusText,
+            localStatusText,
+            urlText,
+            currentTrackText,
+            liveSwitch,
+            localSwitch
+        )
+        startShareStatusUpdates(
+            liveStatusText,
+            localStatusText,
+            urlText,
+            currentTrackText,
+            liveSwitch,
+            localSwitch
+        )
     }
 
     private fun updateBackSeatLyricsViews(
-        statusText: TextView,
+        liveStatusText: TextView,
+        localStatusText: TextView,
         urlText: TextView,
         currentTrackText: TextView,
-        toggleButton: Button
+        liveSwitch: SwitchCompat?,
+        localSwitch: SwitchCompat?
     ) {
+        val liveEnabled = BackSeatLyricsSettings.liveSiteEnabled(this)
+        val localEnabled = BackSeatLyricsSettings.localHostingEnabled(this)
+        liveSwitch?.isChecked = liveEnabled
+        localSwitch?.isChecked = localEnabled
+
+        liveStatusText.text = if (liveEnabled) {
+            "Live website sync is on. The GitHub Pages viewer can read this session from Firebase."
+        } else {
+            "Live website sync is off."
+        }
+
         val error = BackSeatLyricsServer.lastError
         val running = BackSeatLyricsServer.isRunning
         val shareUrl = BackSeatLyricsServer.shareUrl()
-        statusText.text = when {
-            running -> "Sharing lyrics on this phone's local network."
-            error != null -> "Server stopped: $error"
-            else -> "Sharing is off."
+        localStatusText.text = when {
+            localEnabled && running -> "Local hotspot hosting is on."
+            localEnabled && error != null -> "Local hosting stopped: $error"
+            localEnabled -> "Starting local hotspot hosting..."
+            else -> "Local hotspot hosting is off."
         }
         urlText.text = when {
-            running && shareUrl != null -> shareUrl
-            running -> "Waiting for local IP address"
-            else -> "Not sharing"
+            localEnabled && running && shareUrl != null -> shareUrl
+            localEnabled && running -> "Waiting for local IP address"
+            localEnabled -> "Starting local server"
+            else -> "Local hosting off"
         }
-        toggleButton.text = if (running) "Stop Sharing" else "Start Sharing"
 
         val track = MediaState.current
         currentTrackText.text = if (track == null) {
@@ -410,14 +517,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startShareStatusUpdates(
-        statusText: TextView,
+        liveStatusText: TextView,
+        localStatusText: TextView,
         urlText: TextView,
         currentTrackText: TextView,
-        toggleButton: Button
+        liveSwitch: SwitchCompat,
+        localSwitch: SwitchCompat
     ) {
         val runnable = object : Runnable {
             override fun run() {
-                updateBackSeatLyricsViews(statusText, urlText, currentTrackText, toggleButton)
+                updateBackSeatLyricsViews(
+                    liveStatusText,
+                    localStatusText,
+                    urlText,
+                    currentTrackText,
+                    liveSwitch,
+                    localSwitch
+                )
                 mainHandler.postDelayed(this, SERVER_STATUS_POLL_MILLIS)
             }
         }
@@ -575,9 +691,9 @@ class MainActivity : AppCompatActivity() {
                     setPadding(22.dp(), 10.dp(), 22.dp(), 32.dp())
                     addView(titleText(entry.trackName, sizeSp = 24f))
                     entry.artistName?.let { artist ->
-                        addView(bodyText(artist, SECONDARY_TEXT_COLOR, topMarginDp = 4))
+                        addView(bodyText(artist, secondaryTextColor, topMarginDp = 4))
                     }
-                    addView(bodyText(detailMeta(entry), MUTED_TEXT_COLOR, topMarginDp = 8))
+                    addView(bodyText(detailMeta(entry), mutedTextColor, topMarginDp = 8))
                     addView(
                         primaryButton("Search Database") {
                             showLyricsSetSearch(entry)
@@ -625,7 +741,7 @@ class MainActivity : AppCompatActivity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setText(initialArtistName.orEmpty())
         }
-        val statusText = bodyText("", SECONDARY_TEXT_COLOR, topMarginDp = 14).apply {
+        val statusText = bodyText("", secondaryTextColor, topMarginDp = 14).apply {
             maxLines = 3
         }
         val resultList = LinearLayout(this).apply {
@@ -748,15 +864,15 @@ class MainActivity : AppCompatActivity() {
             isClickable = true
             isFocusable = true
             foreground = selectableForeground()
-            background = rounded(CARD_COLOR)
+            background = rounded(cardColor)
             setPadding(18.dp(), 14.dp(), 18.dp(), 14.dp())
             setOnClickListener { showLyricsSetPreview(entry, query, result) }
 
             addView(titleText(result.trackName, sizeSp = 18f))
             result.artistName?.let { artist ->
-                addView(bodyText(artist, SECONDARY_TEXT_COLOR, topMarginDp = 3))
+                addView(bodyText(artist, secondaryTextColor, topMarginDp = 3))
             }
-            addView(bodyText(lyricsSearchResultMeta(result), MUTED_TEXT_COLOR, topMarginDp = 8))
+            addView(bodyText(lyricsSearchResultMeta(result), mutedTextColor, topMarginDp = 8))
 
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -791,9 +907,9 @@ class MainActivity : AppCompatActivity() {
             setPadding(22.dp(), 10.dp(), 22.dp(), 32.dp())
             addView(titleText(result.trackName, sizeSp = 24f))
             result.artistName?.let { artist ->
-                addView(bodyText(artist, SECONDARY_TEXT_COLOR, topMarginDp = 4))
+                addView(bodyText(artist, secondaryTextColor, topMarginDp = 4))
             }
-            addView(bodyText(lyricsSearchResultMeta(result), MUTED_TEXT_COLOR, topMarginDp = 8))
+            addView(bodyText(lyricsSearchResultMeta(result), mutedTextColor, topMarginDp = 8))
             addView(
                 primaryButton("Use This Lyric Set") {
                     saveLyricsSearchResult(entry, result)
@@ -832,13 +948,13 @@ class MainActivity : AppCompatActivity() {
             isClickable = true
             isFocusable = true
             foreground = selectableForeground()
-            background = rounded(CARD_COLOR)
+            background = rounded(cardColor)
             setPadding(18.dp(), 14.dp(), 18.dp(), 14.dp())
             setOnClickListener { showDetail(entry) }
 
             addView(titleText(entry.trackName, sizeSp = 18f))
             entry.artistName?.let { artist ->
-                addView(bodyText(artist, SECONDARY_TEXT_COLOR, topMarginDp = 3))
+                addView(bodyText(artist, secondaryTextColor, topMarginDp = 3))
             }
             addView(
                 bodyText(
@@ -848,7 +964,7 @@ class MainActivity : AppCompatActivity() {
                         formatStorage(entry.storageBytes),
                         "Saved ${savedDate(entry.cachedAtMillis)}"
                     ).joinToString(" | "),
-                    MUTED_TEXT_COLOR,
+                    mutedTextColor,
                     topMarginDp = 8
                 )
             )
@@ -875,7 +991,7 @@ class MainActivity : AppCompatActivity() {
             ?.joinToString(separator = "\n") { line -> line.text }
             .orEmpty()
         return TextView(this).apply {
-            setTextColor(PRIMARY_TEXT_COLOR)
+            setTextColor(primaryTextColor)
             textSize = 20f
             setLineSpacing(8.dp().toFloat(), 1.0f)
             this.text = text
@@ -930,7 +1046,7 @@ class MainActivity : AppCompatActivity() {
     ): TextView =
         TextView(this).apply {
             text = storageSummaryText(entries, visibleEntries)
-            setTextColor(MUTED_TEXT_COLOR)
+            setTextColor(mutedTextColor)
             textSize = 14f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -953,7 +1069,7 @@ class MainActivity : AppCompatActivity() {
         TextView(this).apply {
             gravity = Gravity.CENTER
             setPadding(28.dp(), 28.dp(), 28.dp(), 28.dp())
-            setTextColor(SECONDARY_TEXT_COLOR)
+            setTextColor(secondaryTextColor)
             textSize = 18f
             text = "No matching songs"
         }
@@ -984,7 +1100,7 @@ class MainActivity : AppCompatActivity() {
             .orEmpty()
 
         return TextView(this).apply {
-            setTextColor(PRIMARY_TEXT_COLOR)
+            setTextColor(primaryTextColor)
             textSize = 20f
             setLineSpacing(8.dp().toFloat(), 1.0f)
             this.text = text
@@ -1011,7 +1127,7 @@ class MainActivity : AppCompatActivity() {
     private fun rootLayout(): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(BACKGROUND_COLOR)
+            setBackgroundColor(backgroundColor)
         }
 
     private fun header(
@@ -1033,7 +1149,10 @@ class MainActivity : AppCompatActivity() {
                 Button(context).apply {
                     text = actionText
                     isAllCaps = false
-                    setTextColor(PRIMARY_TEXT_COLOR)
+                    minHeight = 44.dp()
+                    setTextColor(secondaryTextColor)
+                    background = rounded(cardColor, radiusDp = 22)
+                    setPadding(16.dp(), 8.dp(), 16.dp(), 8.dp())
                     setOnClickListener { action() }
                 }
             )
@@ -1043,25 +1162,58 @@ class MainActivity : AppCompatActivity() {
         Button(this).apply {
             this.text = text
             isAllCaps = false
-            setTextColor(PRIMARY_TEXT_COLOR)
+            minHeight = 52.dp()
+            setTextColor(primaryButtonTextColor)
+            background = rounded(
+                primaryButtonColor,
+                radiusDp = 26,
+                strokeColor = primaryButtonColor
+            )
+            setPadding(20.dp(), 12.dp(), 20.dp(), 12.dp())
             setOnClickListener(onClick)
+        }
+
+    private fun switchRow(
+        title: String,
+        subtitle: String,
+        switch: SwitchCompat
+    ): View =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(cardColor)
+            setPadding(14.dp(), 12.dp(), 12.dp(), 12.dp())
+
+            addView(
+                LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(titleText(title, sizeSp = 18f))
+                    addView(
+                        bodyText(subtitle, secondaryTextColor, topMarginDp = 4).apply {
+                            maxLines = 3
+                        }
+                    )
+                },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            addView(switch)
         }
 
     private fun inputField(hint: String): EditText =
         EditText(this).apply {
             this.hint = hint
             setSingleLine(true)
-            setTextColor(PRIMARY_TEXT_COLOR)
-            setHintTextColor(MUTED_TEXT_COLOR)
-            background = rounded(CARD_COLOR)
-            setPadding(14.dp(), 10.dp(), 14.dp(), 10.dp())
+            setTextColor(primaryTextColor)
+            setHintTextColor(mutedTextColor)
+            background = rounded(cardColor, radiusDp = 18)
+            setPadding(16.dp(), 12.dp(), 16.dp(), 12.dp())
         }
 
     private fun emptyState(): TextView =
         TextView(this).apply {
             gravity = Gravity.CENTER
             setPadding(28.dp(), 28.dp(), 28.dp(), 28.dp())
-            setTextColor(SECONDARY_TEXT_COLOR)
+            setTextColor(secondaryTextColor)
             textSize = 18f
             text = "No downloaded lyrics yet"
         }
@@ -1069,11 +1221,12 @@ class MainActivity : AppCompatActivity() {
     private fun titleText(text: String, sizeSp: Float): TextView =
         TextView(this).apply {
             this.text = text
-            setTextColor(PRIMARY_TEXT_COLOR)
+            setTextColor(primaryTextColor)
             textSize = sizeSp
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
+            setLineSpacing(2.dp().toFloat(), 1.0f)
         }
 
     private fun bodyText(text: String, color: Int, topMarginDp: Int): TextView =
@@ -1083,6 +1236,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 14f
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
+            setLineSpacing(3.dp().toFloat(), 1.0f)
             layoutParams = topMarginParams(topMarginDp)
         }
 
@@ -1115,11 +1269,15 @@ class MainActivity : AppCompatActivity() {
             1f
         )
 
-    private fun rounded(color: Int): GradientDrawable =
+    private fun rounded(
+        color: Int,
+        radiusDp: Int = 20,
+        strokeColor: Int = outlineColor
+    ): GradientDrawable =
         GradientDrawable().apply {
             setColor(color)
-            cornerRadius = 8.dp().toFloat()
-            setStroke(1.dp(), STROKE_COLOR)
+            cornerRadius = radiusDp.dp().toFloat()
+            setStroke(1.dp(), strokeColor)
         }
 
     private fun selectableForeground() =
@@ -1161,16 +1319,43 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun themeColor(attr: Int, fallback: Int): Int {
+        val value = TypedValue()
+        if (!theme.resolveAttribute(attr, value, true)) return fallback
+        return if (value.resourceId != 0) {
+            getColor(value.resourceId)
+        } else {
+            value.data
+        }
+    }
+
+    private fun blendColors(foreground: Int, background: Int, foregroundWeight: Float): Int {
+        val weight = foregroundWeight.coerceIn(0f, 1f)
+        val backgroundWeight = 1f - weight
+        return Color.rgb(
+            (Color.red(foreground) * weight + Color.red(background) * backgroundWeight)
+                .roundToInt()
+                .coerceIn(0, 255),
+            (Color.green(foreground) * weight + Color.green(background) * backgroundWeight)
+                .roundToInt()
+                .coerceIn(0, 255),
+            (Color.blue(foreground) * weight + Color.blue(background) * backgroundWeight)
+                .roundToInt()
+                .coerceIn(0, 255)
+        )
+    }
+
     private fun Int.dp(): Int =
         (this * resources.displayMetrics.density).roundToInt()
 
     companion object {
-        private val BACKGROUND_COLOR = Color.rgb(14, 16, 19)
-        private val CARD_COLOR = Color.rgb(28, 32, 36)
-        private val STROKE_COLOR = Color.rgb(55, 61, 67)
-        private val PRIMARY_TEXT_COLOR = Color.rgb(246, 248, 250)
-        private val SECONDARY_TEXT_COLOR = Color.rgb(190, 198, 207)
-        private val MUTED_TEXT_COLOR = Color.rgb(138, 148, 158)
+        private val FALLBACK_BACKGROUND_COLOR = Color.rgb(18, 19, 23)
+        private val FALLBACK_CARD_COLOR = Color.rgb(35, 37, 43)
+        private val FALLBACK_OUTLINE_COLOR = Color.rgb(73, 76, 86)
+        private val FALLBACK_PRIMARY_TEXT_COLOR = Color.rgb(246, 248, 250)
+        private val FALLBACK_SECONDARY_TEXT_COLOR = Color.rgb(199, 204, 213)
+        private val FALLBACK_PRIMARY_BUTTON_COLOR = Color.rgb(214, 227, 255)
+        private val FALLBACK_PRIMARY_BUTTON_TEXT_COLOR = Color.rgb(26, 50, 82)
         private const val DEFAULT_HEADER_TOP_PADDING_DP = 18
         private const val LIST_HEADER_TOP_PADDING_DP = 44
         private const val SERVER_STATUS_POLL_MILLIS = 1_000L
@@ -1179,3 +1364,4 @@ class MainActivity : AppCompatActivity() {
         private const val PREF_PENDING_SONG_LIST = "pending_song_list"
     }
 }
+
