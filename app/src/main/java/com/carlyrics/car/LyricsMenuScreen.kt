@@ -17,7 +17,7 @@ class LyricsMenuScreen(carContext: CarContext, private val preview: () -> Unit) 
     override fun onGetTemplate(): Template {
         val previewRow = Row.Builder()
             .setTitle("Titanium • parked preview")
-            .addText("Play the original track at 0:45. Tap lyrics to exit.")
+            .addText("Play the original 4:05 track. Tap lyrics to exit.")
             .setOnClickListener(ParkedOnlyOnClickListener.create {
                 preview()
                 finish()

@@ -1,42 +1,60 @@
 # Titanium parked animation experiment
 
-Use only while parked. Start David Guetta's **Titanium (feat. Sia)** from
-*Nothing But the Beat* (about 4:05). At 0:44 open CarLyrics → Menu →
-**Titanium • parked preview**. Leave the track playing. Tap the lyrics to
-cancel. The host checks parking at the menu click only. It does not report a
-continuous parked state to this renderer.
+While parked, cue David Guetta's **Titanium (feat. Sia)** from *Nothing But the Beat*
+(about 4:05). In CarLyrics open Menu → **Titanium • parked preview**. Play
+from the start or seek to any part of the song. Tap the lyrics to exit.
 
-The animation follows the existing media position from 0:45.900 to 1:16.950.
-It stops at the end of that passage, on a mismatched recording, on surface
-destruction, or after 90 seconds. The HUD publisher is unchanged. No audio
-is bundled, recorded, or sent from the device. The experiment draws directly
-on the existing navigation surface and is intended for sideloaded testing.
+The host checks parking at the menu click only. It doesn't report a continuous
+parked state to this renderer. Stop the preview before moving. This sideloaded
+experiment uses the existing navigation surface. The HUD publisher is unchanged.
 
-## Motion
+The animation follows the media position, including pause and seek. It ends at
+4:05.134 or the reported track end, whichever comes first. It also stops on a
+mismatched track, missing position, surface destruction or a 5:05 wall-clock
+timeout. No audio is bundled, captured or sent from the device.
 
-Each word moves as a single piece of type. The opening impact reflects off
-the steel lettering. The outline of NOTHING empties the phrase before LOSE
-drops away. FIRE rises in red and orange, then the pair recedes on AWAY.
-RICOCHET changes direction on successive beats. The margins close around AIM.
+## Motion and timing
 
-In the chorus, SHOOT crosses the frame and DOWN sinks. FALL drops beside
-the refusal and stops on a solid line. That line opens into the title, where
-a single cool reflection follows the sustained note. The renderer bundles
-[Anton](app/src/main/assets/fonts/Anton-OFL.txt) under the SIL Open Font License.
+Each cue positions two neighbouring compositions on a shared moving canvas.
+The view pulls back to show both phrases on either side of a thin divider. Supporting words
+move into headers while the accented word grows. The instrumental passages
+use a ribbon drawn from curves on the same 126 BPM grid.
 
-## Timing and reproduction
+| Start | Passage | Motion |
+| --- | --- | --- |
+| 0:00 | Intro | Curves open around the title and artist |
+| 0:16 | Verse 1 | Loud expands, quiet recedes, the baseline rises on UP |
+| 0:46 and 2:02 | Build | A cool reflection, red rising FIRE and margins closing on AIM |
+| 1:02 and 2:18 | Chorus | SHOOT launches, DOWN sinks and the line catches FALL before opening into TITANIUM |
+| 1:32 | Verse 2 | A cut separates the words, GHOST leaves a faint outline and BREAK splits in two |
+| 2:49 | Bridge | Heavy type, accelerating RUN and a reflection crossing GLASS |
+| 3:04 | Final choruses | Alternating title treatments and vertical transitions |
+| 3:46 | Final title | The ribbon resolves to a single line and fades |
 
-The score in TitaniumFlow.kt uses a 126 BPM grid, vocal cues checked against
-[the album preview](https://music.apple.com/us/album/titanium-feat-sia/693225996?i=693226464)
-and [LRCLIB entry 370992](https://lrclib.net/api/get/370992). The sample's
-start is estimated at 42.5 seconds in the full recording. Mastering and
-projection latency can shift alignment. The second title extends beyond
-the audio sample and uses the repeated phrase's timing. No live beat detection.
+The score in TitaniumFlow.kt was timed for a 245.134-second recording of the
+album track. Initial line estimates from [LRCLIB](https://lrclib.net/api/get/370992)
+were adjusted against the supplied audio. Waveform correlation places the
+[album preview](https://music.apple.com/us/album/titanium-feat-sia/693225996?i=693226464)
+at 43.016 seconds. The second chorus repeats 76.19 seconds after the first.
+Some words anticipate the vocal so the moving text lands on the syllable.
+Playback latency and different masters can shift alignment. The app doesn't
+run beat detection. [Anton](app/src/main/assets/fonts/Anton-OFL.txt) is bundled
+under the SIL Open Font License.
 
-Run `./gradlew testDebugUnitTest assembleDebug` with SDK 36.1. Set
-`FLOW_FRAMES` to an absolute output directory and use `--rerun-tasks`
-to export 930 PNGs. The AndroidX test car host registers the real screen
-and delivers a bitmap-backed 1024 × 576 surface to the callback under
-Robolectric native graphics. Each frame seeks to its exact media time.
-This checks rendering and seeking, not real-time throughput, vehicle
-controls, host parking enforcement, or the Android Auto video encoder.
+## Reproduce the render
+
+Run `bash gradlew testDebugUnitTest assembleDebug` with SDK 36.1.
+To export a silent 1024 × 576 video, install FFmpeg with libx264, choose a
+new output file and run the following on Linux.
+
+```sh
+FLOW_VIDEO="$PWD/titanium.mp4" bash gradlew testDebugUnitTest \
+  --tests '*TitaniumFlowTest.renderOnCarHost' --rerun-tasks
+```
+
+The AndroidX test car host registers the real screen and delivers a bitmap-backed
+surface to its callback under Robolectric native graphics. It seeks through
+7,355 frames at 30 fps. This checks rendering, playback state, seeking and
+exit behaviour. It doesn't exercise the Android Auto Desktop Head Unit,
+real-time frame throughput, vehicle controls, parking enforcement or the
+projection encoder.

@@ -50,7 +50,7 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
     private var drawingPreview = false
 
     fun startPreview() {
-        previewUntil = SystemClock.elapsedRealtime() + 90_000L
+        previewUntil = SystemClock.elapsedRealtime() + TitaniumFlow.END + 60_000L
         render()
         updateTicker()
     }
@@ -61,7 +61,7 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
         val position = if (track?.isPlaying == true) track.estimatedPositionMillis(now)
             else track?.playbackPositionMillis
         if (now >= previewUntil || track == null || !TitaniumFlow.matches(track) ||
-            position == null || position >= TitaniumFlow.END) {
+            position == null || position >= minOf(TitaniumFlow.END, track.durationMillis ?: TitaniumFlow.END)) {
             previewUntil = 0L
             return null
         }
