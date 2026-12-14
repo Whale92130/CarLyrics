@@ -23,7 +23,7 @@ object LyricsDisplaySettings {
         private set
 
     @Volatile
-    private var mediaControlsInitializedFromSurface: Boolean = false
+    private var mediaControlsOverridden: Boolean = false
 
     @Volatile
     var measuredSurfaceWidth: Int = 0
@@ -52,7 +52,7 @@ object LyricsDisplaySettings {
     }
 
     fun setMediaControlsEnabled(enabled: Boolean) {
-        mediaControlsInitializedFromSurface = true
+        mediaControlsOverridden = true
         if (mediaControlsEnabled == enabled) return
         mediaControlsEnabled = enabled
         notifyChanged()
@@ -64,9 +64,8 @@ object LyricsDisplaySettings {
         if (measuredSurfaceWidth == safeWidth && measuredSurfaceHeight == safeHeight) return
         measuredSurfaceWidth = safeWidth
         measuredSurfaceHeight = safeHeight
-        if (!mediaControlsInitializedFromSurface && safeWidth > 0 && safeHeight > 0) {
+        if (!mediaControlsOverridden && safeWidth > 0 && safeHeight > 0) {
             mediaControlsEnabled = shouldEnableMediaControlsForRatio(safeWidth, safeHeight)
-            mediaControlsInitializedFromSurface = true
         }
         notifyChanged()
     }
@@ -92,7 +91,7 @@ object LyricsDisplaySettings {
         lightMode = false
         clusterInstructionsEnabled = false
         mediaControlsEnabled = shouldEnableMediaControlsForMeasuredSurface()
-        mediaControlsInitializedFromSurface = measuredSurfaceWidth > 0 && measuredSurfaceHeight > 0
+        mediaControlsOverridden = false
         if (changed) notifyChanged()
     }
 

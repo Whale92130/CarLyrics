@@ -20,6 +20,19 @@ parked-only menu tap. **Menu → Animated lyrics** switches back to ordinary
 lyrics immediately. Like the other display toggles, the setting is held
 in memory and defaults to on when the process starts.
 
+## Phone preview
+
+Open **Titanium preview** beside **Back-seat Lyrics**. If the album track
+is active with timing available, the preview follows it. Otherwise it starts
+a silent demo. Use **Follow music player** to switch modes. The demo has its
+own pause, seek and replay controls and never changes music playback.
+The preview shows the animation without the car host's controls or footer.
+
+On Android Auto, **Fix Lyrics** fetches the standard lyrics again. The
+animation always uses the bundled score. **Recenter / Resync Lyrics** reads
+the player's position again and resets light mode, cluster instructions and
+the media control layout. It leaves the animation switch unchanged.
+
 ## Scrolling and color
 
 The active line sits between a dim previous line and a preview of the next
@@ -70,6 +83,9 @@ python3 tools/titanium_levels.py "/path/to/Titanium (feat. Sia).mp3"
 ## Reproduce the render
 
 Run `bash gradlew testDebugUnitTest assembleDebug` with SDK 36.1.
+Set `FLOW_FRAMES` to an existing writable folder when running the tests
+to save PNGs of the phone preview and simulated 1440 × 540, 1280 × 480
+and inset 1248 × 444 car layouts. Use `--rerun-tasks` if already up to date.
 To export a silent 1024 × 576 video, install FFmpeg with libx264, choose a
 new output file and run the following on Linux.
 

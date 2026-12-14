@@ -1,3 +1,14 @@
 <resources>
     <string name="app_name">Car Lyrics</string>
+    <string name="titanium_preview">Titanium preview</string>
+    <string name="preview_back">Back</string>
+    <string name="preview_play">Play demo</string>
+    <string name="preview_pause">Pause demo</string>
+    <string name="preview_replay">Replay demo</string>
+    <string name="preview_follow">Follow music player</string>
+    <string name="preview_demo">Silent demo · Drag to seek. Your music keeps playing independently.</string>
+    <string name="preview_waiting">Waiting for Titanium by David Guetta (4:03–4:07). Enable notification access in Car Lyrics and play the album version.</string>
+    <string name="preview_live">Following your player · Use your music app to pause or seek.</string>
+    <string name="preview_seek">Demo position</string>
+    <string name="preview_time">%1$d:%2$02d / 4:05</string>
 </resources>

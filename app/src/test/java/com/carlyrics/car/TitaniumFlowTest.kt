@@ -100,6 +100,79 @@ class TitaniumFlowTest {
         assertNull(TitaniumBreaks.Gap(lines.last().end, null).number(244000))
     }
 
+    @Test fun pausedClockSurvivesPeriodicRefreshWithStaleSpeed() {
+        val paused = original.copy(playbackSpeed = 1f)
+        val refresh = paused.estimatedPositionMillis(30_000L)
+        assertEquals(68130L, refresh)
+        val refreshed = paused.copy(playbackPositionMillis = refresh, playbackUpdatedAtElapsedMillis = 30_000L)
+        assertEquals(68130L, TitaniumFlow.positionFor(refreshed, 60_000L))
+        assertEquals(69130L, refreshed.copy(isPlaying = true).estimatedPositionMillis(31_000L))
+    }
+
+    @Test fun wideCarLayouts() {
+        LyricsDisplaySettings.reset()
+        LyricsDisplaySettings.setMeasuredSurfaceSize(1024, 576)
+        assertFalse(LyricsDisplaySettings.shouldShowMediaControls())
+        val host = TestCarContext.createCarContext(RuntimeEnvironment.getApplication())
+        LyricsScreen(host).onGetTemplate()
+        val callback = host.getCarService(TestAppManager::class.java).surfaceCallback as LyricsSurfaceCallback
+        for ((width, height, area) in listOf(
+            Triple(1440, 540, Rect(0, 0, 1440, 540)),
+            Triple(1280, 480, Rect(0, 0, 1280, 480)),
+            Triple(1440, 540, Rect(96, 24, 1344, 468))
+        )) {
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val target = Canvas(bitmap)
+            val texture = SurfaceTexture(0)
+            val surface = object : Surface(texture) {
+                override fun lockCanvas(dirty: Rect?) = target
+                override fun unlockCanvasAndPost(canvas: Canvas) = Unit
+            }
+            val container = SurfaceContainer(surface, width, height, 160)
+            try {
+                callback.onSurfaceAvailable(container)
+                callback.onStableAreaChanged(area)
+                callback.onVisibleAreaChanged(Rect(0, 0, width, height))
+                assertTrue(LyricsDisplaySettings.shouldShowMediaControls())
+                val pixels = IntArray(width * height)
+                for (ms in listOf(3000L, 15800L, 20500L, 68130L, 78000L, 92000L, 240000L)) {
+                    MediaState.set(original.copy(playbackPositionMillis = ms, lyricsSavedOnDevice = true))
+                    shadowOf(Looper.getMainLooper()).idle()
+                    bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+                    var content = 0
+                    var controls = 0
+                    var footer = 0
+                    for (i in pixels.indices) {
+                        if (pixels[i] == TitaniumFlow.PAPER) continue
+                        val x = i % width
+                        val y = i / width
+                        assertTrue("Overflow at $x,$y at $ms", area.contains(x, y))
+                        when {
+                            y > area.bottom - 15 -> Unit // progress
+                            y > area.bottom - 70 -> footer++
+                            x < area.left + 85 -> controls++
+                            else -> content++
+                        }
+                    }
+                    assertTrue("Empty lyrics at $ms", content > 1000)
+                    assertTrue("Missing buttons at $ms", controls > 500)
+                    if (ms == 68130L) assertTrue("Missing footer", footer > 500)
+                    System.getenv("FLOW_FRAMES")?.let { directory ->
+                        val file = java.io.File(directory, "${area.width()}x${area.height()}-$ms.png")
+                        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    }
+                }
+            } finally {
+                callback.onSurfaceDestroyed(container)
+                MediaState.set(null)
+                LyricsDisplaySettings.reset()
+                surface.release()
+                texture.release()
+                bitmap.recycle()
+            }
+        }
+    }
+
     @Test fun renderOnCarHost() {
         val host = TestCarContext.createCarContext(RuntimeEnvironment.getApplication())
         LyricsScreen(host).onGetTemplate()

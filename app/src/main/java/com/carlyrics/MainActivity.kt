@@ -27,6 +27,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
+import androidx.core.view.isNotEmpty
 import com.carlyrics.lyrics.CachedLyricsEntry
 import com.carlyrics.lyrics.CurrentLyric
 import com.carlyrics.lyrics.LrcLibClient
@@ -151,10 +152,22 @@ class MainActivity : AppCompatActivity() {
             },
             horizontalMarginParams(topMarginDp = 0, bottomMarginDp = 10)
         )
-        root.addView(
-            primaryButton("Back-seat Lyrics") { showBackSeatLyrics() },
-            horizontalMarginParams(topMarginDp = 0, bottomMarginDp = 10)
-        )
+        val displays = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            fun addAction(label: String, action: (View) -> Unit) {
+                val gap = if (isNotEmpty()) 8.dp() else 0
+                addView(primaryButton(label, action).apply {
+                    setPadding(8.dp(), 8.dp(), 8.dp(), 8.dp())
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                    marginStart = gap
+                })
+            }
+            addAction("Back-seat Lyrics") { showBackSeatLyrics() }
+            addAction(getString(R.string.titanium_preview)) {
+                startActivity(Intent(this@MainActivity, TitaniumPreviewActivity::class.java))
+            }
+        }
+        root.addView(displays, horizontalMarginParams(topMarginDp = 0, bottomMarginDp = 10))
 
         if (entries.isEmpty()) {
             root.addView(

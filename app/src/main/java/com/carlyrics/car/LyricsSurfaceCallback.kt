@@ -148,6 +148,7 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
             return
         }
 
+        val saved = canvas.save()
         try {
             val track = MediaState.current
             val area = drawableArea(canvas, container)
@@ -157,6 +158,8 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
             drawingAnimation = position != null
             configurePaints()
             canvas.drawColor(if (drawingAnimation) TitaniumFlow.PAPER else backgroundColor())
+            // Keep the progress shadow and other content out of the host's reserved area.
+            canvas.clipRect(area)
             if (position != null) {
                 resetLyricTransition()
                 lyricTapBounds = null
@@ -196,6 +199,7 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
                 "render canvas=${canvas.width}x${canvas.height} area=$area track=$track"
             )
         } finally {
+            canvas.restoreToCount(saved)
             surface.unlockCanvasAndPost(canvas)
         }
     }

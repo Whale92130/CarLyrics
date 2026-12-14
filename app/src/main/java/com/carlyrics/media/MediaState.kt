@@ -30,6 +30,8 @@ data class TrackInfo(
 
     fun estimatedPositionMillis(nowElapsedMillis: Long): Long? {
         val position = playbackPositionMillis ?: return null
+        // A paused session can retain its last speed across a position refresh.
+        if (!isPlaying) return position
         val elapsed = ((nowElapsedMillis - playbackUpdatedAtElapsedMillis).coerceAtLeast(0L) *
             playbackSpeed).roundToLong()
         val estimated = (position + elapsed).coerceAtLeast(0L)
