@@ -24,7 +24,6 @@ internal class TitaniumFlow(assets: AssetManager) {
         private const val PITCH = 151f
         private const val LEAD = 530
         private const val TURN = 760
-        private const val BREAK = 5200
 
         fun matches(track: TrackInfo): Boolean {
             val title = track.title.lowercase()
@@ -38,6 +37,7 @@ internal class TitaniumFlow(assets: AssetManager) {
         typeface = Typeface.createFromAsset(assets, "fonts/Manrope-ExtraBold.ttf")
         textSize = 90f
     }
+    private val breaks = TitaniumBreaks(assets, ink.typeface)
     private val mask = Paint()
     private val edge = LinearGradient(-500f, 0f, -402f, 0f, PAPER, PAPER and 0xffffff, Shader.TileMode.CLAMP)
     private val shift = Matrix()
@@ -86,6 +86,12 @@ internal class TitaniumFlow(assets: AssetManager) {
         val row = rows[next].line
         val standalone = beginsSection(next)
         val arrive = ease(time, row.start - LEAD, TURN)
+        val closesSection = next == rows.lastIndex || beginsSection(next + 1)
+        val enter = if (standalone) ease(time, row.start - TitaniumBreaks.ENTER, TitaniumBreaks.ENTER) else 1f
+        val leave = if (closesSection) ease(time, row.end, TitaniumBreaks.EXIT) else 0f
+        val section = enter * (1 - leave)
+        val sheet = save()
+        translate(0f, 21 * (1 - enter) - 103 * leave)
         val center = if (standalone) next.toFloat() else next - 1 + arrive
         for (index in maxOf(0, next - 2)..minOf(rows.lastIndex, next + 1)) {
             if (index > next && beginsSection(index)) continue
@@ -94,36 +100,23 @@ internal class TitaniumFlow(assets: AssetManager) {
             if (abs(distance) >= 1.42f) continue
             val line = rows[index].line
             val approach = ease(time, line.start - 5100, 1300)
-            val release = when {
-                index < rows.lastIndex && repeats(index + 1) ->
-                    1 - ease(time, line.end + 1850, rows[index + 1].line.start - LEAD - line.end - 1850)
-                index == rows.lastIndex || beginsSection(index + 1) -> 1 - ease(time, line.end + 1350, 1600)
-                else -> 1 - ease(time, line.end + 3750, 1350)
-            }
-            val enter = if (standalone) ease(time, row.start - LEAD, LEAD) else 1f
-            val opacity = approach * release * enter
+            val release = 1 - ease(time, line.end + 3750, 1350)
+            val opacity = approach * release * section
             if (opacity > 0) drawRow(rows[index], distance, time, opacity)
         }
+        restoreToCount(sheet)
         // Feather only the margins, so a long line never hits a hard crop.
         mask.shader = edge
         drawRect(-2000f, -500f, -402f, 500f, mask)
         scale(-1f, 1f)
         drawRect(-2000f, -500f, -402f, 500f, mask)
         scale(-1f, 1f)
-        credits(time)
+        breaks.draw(this, time)
         restoreToCount(saved)
     }
 
-    private fun repeats(index: Int): Boolean {
-        if (index == 0) return false
-        val a = rows[index - 1].line
-        val b = rows[index].line
-        return b.start - a.end > 3000 && a.words.size == b.words.size &&
-            a.words.indices.all { a.words[it].text == b.words[it].text }
-    }
-
     private fun beginsSection(index: Int) =
-        index == 0 || rows[index].line.start - rows[index - 1].line.end > BREAK || repeats(index)
+        index == 0 || rows[index].line.start - rows[index - 1].line.end >= TitaniumBreaks.MIN_GAP
 
     private fun Canvas.drawRow(row: Row, distance: Float, time: Int, opacity: Float) {
         val focus = (1f - abs(distance)).coerceAtLeast(0f)
@@ -181,26 +174,5 @@ internal class TitaniumFlow(assets: AssetManager) {
             ink.clearShadowLayer()
         }
         restoreToCount(layer)
-    }
-
-    private fun Canvas.credits(time: Int) {
-        val opacity = when {
-            time < 15600 -> ease(time, 0, 1550) * (1 - ease(time, 13300, 2300))
-            time in 80500..91600 -> ease(time, 80500, 1550) * (1 - ease(time, 89200, 2400))
-            time in 217500..225600 -> ease(time, 217500, 1500) * (1 - ease(time, 223700, 1900))
-            time > 233000 -> ease(time, 233000, 1800) * (1 - ease(time, 240890, 4150))
-            else -> 0f
-        }
-        if (opacity == 0f) return
-        ink.textAlign = Paint.Align.CENTER
-        ink.color = TitaniumScore.ICE
-        ink.alpha = (opacity * 236).toInt()
-        drawText("Titanium", 0f, 0f, ink)
-        ink.textSize = 34f
-        ink.color = UNSUNG
-        ink.alpha = (opacity * 165).toInt()
-        drawText("David Guetta  ·  Sia", 0f, 74f, ink)
-        ink.textSize = 90f
-        ink.textAlign = Paint.Align.LEFT
     }
 }

@@ -59,9 +59,25 @@ class TitaniumFlowTest {
                 }
             }
         }
-        val title = lines.flatMap { it.words }.first { it.text == "titanium" }
+        val title = lines.flatMap { it.words }.first { it.text == "TITANIUM" }
         assertTrue(title.glow)
-        assertEquals(4f, title.cursor(title.start + 1110), .001f)
+        assertEquals(4f, title.cursor(title.start + 1050), .001f)
+    }
+
+    @Test fun countInFollowsTheNextVocal() {
+        val lines = TitaniumScore.lines
+        val hook = lines.last { it.start < 78000 }
+        assertTrue(hook.end in 76700..76800)
+        assertEquals("TITANIUM", hook.words.last().text)
+        assertTrue(lines.flatMap { it.words }.any { it.text == "BULLETPROOF" })
+        val verse = lines.first { it.start > 78000 }
+        val gap = TitaniumBreaks.Gap(hook.end, verse.start)
+        assertNull(gap.number(78000))
+        assertEquals(3, gap.number(verse.start - 1300))
+        assertEquals(2, gap.number(verse.start - 780))
+        assertEquals(1, gap.number(verse.start - 320))
+        assertNull(gap.number(verse.start))
+        assertNull(TitaniumBreaks.Gap(lines.last().end, null).number(244000))
     }
 
     @Test fun renderOnCarHost() {
@@ -110,6 +126,18 @@ class TitaniumFlowTest {
             assertTrue(early.sameAs(bitmap))
             seek(68130)
             assertTrue(chorus.sameAs(bitmap))
+
+            // The spectrum uses media time, including across a seek into the count-in.
+            seek(78000)
+            val spectrum = bitmap.copy(bitmap.config!!, false)
+            seek(78200)
+            assertFalse(spectrum.sameAs(bitmap))
+            seek(92000)
+            assertFalse(spectrum.sameAs(bitmap))
+            seek(78000)
+            assertTrue(spectrum.sameAs(bitmap))
+            spectrum.recycle()
+            seek(68130)
 
             // A paused preview must survive the old 90-second timeout.
             looper.idleFor(95, TimeUnit.SECONDS)

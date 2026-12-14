@@ -18,8 +18,9 @@ timeout. No audio is bundled, captured or sent from the device.
 The active line sits between a dim previous line and a preview of the next
 phrase. Short lines move up over 760 ms. Longer lines follow a horizontal
 path timed to the vocal, with feathered margins and whole words in the
-preview. Consecutive standalone title repeats stay in the same place.
-The long instrumental breaks show the title and artist.
+preview. Emphasized words such as TITANIUM, BULLETPROOF and FIRE are
+capitalized. The recorded vocal cuts off earlier at the drops, so the
+first instrumental takes over at 1:16.769.
 
 Each word is drawn as a whole. A soft edge advances through the text using
 the font's measured glyph widths. White marks ordinary words. Warm colors
@@ -40,6 +41,24 @@ so different releases and display latency may shift alignment.
 TitaniumFlow.kt derives the scroll, highlight and afterglow directly from
 playback position. Pausing holds the same frame. Seeking reconstructs the
 frame immediately. The renderer doesn't need a microphone or live analysis.
+
+## Instrumentals
+
+TitaniumBreaks.kt shows a mirrored spectrum in pauses of three seconds or
+longer. The title and artist stay visible during the opening. Three numbers
+replace the middle of the spectrum before the next vocal. Each number lasts
+one beat at 126 BPM. The last digit fades just before the vocal so
+the words are readable at their onset. The outro has no count-in.
+
+The bundled `titanium.levels` file contains 19 unsigned intensity values
+every 40 ms from 38 Hz to 7.7 kHz. Playback time selects the two nearest
+samples and the renderer interpolates them. The asset is specific to the
+album mix. To regenerate it with NumPy and FFmpeg, run the following
+from the repository root with the original recording.
+
+```sh
+python3 tools/titanium_levels.py "/path/to/Titanium (feat. Sia).mp3"
+```
 
 ## Reproduce the render
 
