@@ -1,17 +1,24 @@
-# Titanium parked animation experiment
+# Automatic Titanium lyrics
 
-While parked, cue David Guetta's **Titanium (feat. Sia)** from *Nothing But the Beat*
-(about 4:05). In CarLyrics open Menu → **Titanium • parked preview**. Play
-from the start or seek to any part of the song. Tap the lyrics to exit.
+While parked, open the normal CarLyrics display and play David Guetta's
+**Titanium (feat. Sia)** from *Nothing But the Beat* (about 4:05). The
+animation replaces the center lyrics automatically, including if you open
+CarLyrics mid-song. Playback controls, when enabled, and progress stay
+available. The title and artist appear in the opening and closing cards
+and in the usual footer between them. The HUD is unchanged.
 
-The host checks parking at the menu click only. It doesn't report a continuous
-parked state to this renderer. Stop the preview before moving. This sideloaded
-experiment uses the existing navigation surface. The HUD publisher is unchanged.
+The song match checks the title, artist credit and reported duration
+(4:03–4:07). The animation follows the player's playback position on
+pause, seek and replay. Other tracks, unavailable timing and the end of
+the recording restore the standard display. The animation runs until
+4:05.134 or the reported end, whichever comes first. No audio is bundled,
+captured or sent from the device.
 
-The animation follows the media position, including pause and seek. It ends at
-4:05.134 or the reported track end, whichever comes first. It also stops on a
-mismatched track, missing position, surface destruction or a 5:05 wall-clock
-timeout. No audio is bundled, captured or sent from the device.
+Use this sideloaded experiment only while parked. The navigation surface
+has no continuous parking check. Automatic selection runs without a
+parked-only menu tap. **Menu → Animated lyrics** switches back to ordinary
+lyrics immediately. Like the other display toggles, the setting is held
+in memory and defaults to on when the process starts.
 
 ## Scrolling and color
 

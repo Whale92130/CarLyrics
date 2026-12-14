@@ -46,27 +46,7 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
     private val transportButtons = mutableListOf<TransportButton>()
 
     private val flow by lazy { TitaniumFlow(assets) }
-    private var previewUntil = 0L
-    private var drawingPreview = false
-
-    fun startPreview() {
-        previewUntil = SystemClock.elapsedRealtime() + TitaniumFlow.END + 60_000L
-        render()
-        updateTicker()
-    }
-
-    private fun previewPosition(track: TrackInfo?): Long? {
-        val now = SystemClock.elapsedRealtime()
-        if (previewUntil == 0L) return null
-        val position = if (track?.isPlaying == true) track.estimatedPositionMillis(now)
-            else track?.playbackPositionMillis
-        if (now >= previewUntil || track == null || !TitaniumFlow.matches(track) ||
-            position == null || position >= minOf(TitaniumFlow.END, track.durationMillis ?: TitaniumFlow.END)) {
-            previewUntil = 0L
-            return null
-        }
-        return position.takeIf { it >= TitaniumFlow.START }
-    }
+    private var drawingAnimation = false
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
@@ -84,6 +64,7 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
     private val settingsListener = LyricsDisplaySettings.Listener {
         mainHandler.post {
             render()
+            updateTicker()
         }
     }
 
@@ -114,8 +95,7 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
         MediaState.stopObserving(trackListener)
         LyricsDisplaySettings.stopObserving(settingsListener)
         mainHandler.removeCallbacks(ticker)
-        previewUntil = 0L
-        drawingPreview = false
+        drawingAnimation = false
         this.surfaceContainer = null
         this.visibleArea = null
         this.stableArea = null
@@ -126,12 +106,6 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
     }
 
     override fun onClick(x: Float, y: Float) {
-        if (previewUntil != 0L) {
-            previewUntil = 0L
-            render()
-            updateTicker()
-            return
-        }
         if (getMarriedButtonBounds?.contains(x, y) == true) {
             dismissedGetMarriedTrackKey = MediaState.current?.lookupKey
             getMarriedButtonBounds = null
@@ -177,17 +151,24 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
         try {
             val track = MediaState.current
             val area = drawableArea(canvas, container)
-            val preview = previewPosition(track)
-            drawingPreview = preview != null
-            if (preview != null) {
-                canvas.drawColor(0xff080911.toInt())
-                flow.draw(canvas, area, preview)
-                return
-            }
+            val position = if (LyricsDisplaySettings.animatedLyricsEnabled) {
+                TitaniumFlow.positionFor(track, SystemClock.elapsedRealtime())
+            } else null
+            drawingAnimation = position != null
             configurePaints()
-            canvas.drawColor(backgroundColor())
-            val showGetMarriedButton = shouldShowGetMarriedButton(track)
-            if (showGetMarriedButton) {
+            canvas.drawColor(if (drawingAnimation) TitaniumFlow.PAPER else backgroundColor())
+            if (position != null) {
+                resetLyricTransition()
+                lyricTapBounds = null
+                getMarriedButtonBounds = null
+                dismissedGetMarriedTrackKey = null
+                val lyricsArea = Rect(area)
+                if (shouldShowTransportControls()) {
+                    lyricsArea.left += transportControlsReservedWidth(area).roundToInt()
+                }
+                lyricsArea.bottom -= (FOOTER_BOTTOM_MARGIN + footerTextSize(area) * 1.3f).roundToInt()
+                if (!lyricsArea.isEmpty) flow.draw(canvas, lyricsArea, position)
+            } else if (shouldShowGetMarriedButton(track)) {
                 drawGetMarriedButton(canvas, area, track)
             } else {
                 if (!SpecialTracks.isMarriedNextYear(track)) {
@@ -202,12 +183,15 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
                 } else {
                     transportButtons.clear()
                 }
-                drawSongFooter(canvas, area, track)
+                // The opening and closing cards already show the title and artist.
+                if (position == null || position in TitaniumScore.lines.first().start..TitaniumScore.lines.last().end) {
+                    drawSongFooter(canvas, area, track)
+                }
                 drawProgressBar(canvas, area, track)
             } else {
                 transportButtons.clear()
             }
-            Log.d(
+            if (!drawingAnimation) Log.d(
                 TAG,
                 "render canvas=${canvas.width}x${canvas.height} area=$area track=$track"
             )
@@ -689,10 +673,11 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
         mainHandler.removeCallbacks(ticker)
 
         if (surfaceContainer == null) return
-        if (drawingPreview) {
-            val remaining = (previewUntil - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
-            val playing = MediaState.current?.let { it.isPlaying && it.playbackSpeed > 0f } == true
-            mainHandler.postDelayed(ticker, if (playing) minOf(33L, remaining) else remaining)
+        if (drawingAnimation) {
+            val track = MediaState.current
+            if (track?.isPlaying == true && track.playbackSpeed > 0f) {
+                mainHandler.postDelayed(ticker, ANIMATION_TICK_MILLIS)
+            }
             return
         }
         val now = SystemClock.elapsedRealtime()
@@ -794,7 +779,7 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
         if (LyricsDisplaySettings.lightMode) LIGHT_BACKGROUND_COLOR else DARK_BACKGROUND_COLOR
 
     private fun configurePaints() {
-        if (LyricsDisplaySettings.lightMode) {
+        if (!drawingAnimation && LyricsDisplaySettings.lightMode) {
             TITLE_PAINT.apply {
                 color = Color.BLACK
                 shader = null
@@ -844,7 +829,7 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
     }
 
     private fun configureTransportPaints() {
-        if (LyricsDisplaySettings.lightMode) {
+        if (!drawingAnimation && LyricsDisplaySettings.lightMode) {
             TRANSPORT_BUTTON_PAINT.color = LIGHT_TRANSPORT_BUTTON_COLOR
             TRANSPORT_BUTTON_STROKE_PAINT.color = LIGHT_TRANSPORT_STROKE_COLOR
             TRANSPORT_ICON_FILL_PAINT.color = Color.BLACK
@@ -906,6 +891,7 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
         private const val TAG = "LyricsSurfaceCallback"
         private const val DARK_BACKGROUND_COLOR = 0xFF0A0A0A.toInt()
         private const val LIGHT_BACKGROUND_COLOR = Color.WHITE
+        private const val ANIMATION_TICK_MILLIS = 33L
         private const val TICK_MILLIS = 100L
         private const val HORIZONTAL_MARGIN_RATIO = 0.08f
         private const val VERTICAL_MARGIN_RATIO = 0.12f

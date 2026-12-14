@@ -20,6 +20,9 @@ down at the center stack.
 - Publishes the same current line to the head-unit **HUD** by driving a fake
   navigation trip through `NavigationManager`. Can be toggled off from the
   in-car menu if you want Google Maps / Waze to own the HUD instead.
+- In this experiment, [Titanium](TITANIUM.md) automatically replaces the
+  usual lyric line with timed animated lyrics. Use only while parked.
+  Turn it off under **Menu → Animated lyrics**.
 - Light/dark mode toggle for the lyrics surface.
 
 ## Project layout

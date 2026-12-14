@@ -7,6 +7,10 @@ object LyricsDisplaySettings {
     private val listeners = CopyOnWriteArraySet<Listener>()
 
     @Volatile
+    var animatedLyricsEnabled: Boolean = true
+        private set
+
+    @Volatile
     var lightMode: Boolean = false
         private set
 
@@ -28,6 +32,12 @@ object LyricsDisplaySettings {
     @Volatile
     var measuredSurfaceHeight: Int = 0
         private set
+
+    fun setAnimatedLyricsEnabled(enabled: Boolean) {
+        if (animatedLyricsEnabled == enabled) return
+        animatedLyricsEnabled = enabled
+        notifyChanged()
+    }
 
     fun setLightMode(enabled: Boolean) {
         if (lightMode == enabled) return

@@ -12,6 +12,8 @@ import android.view.Surface
 import androidx.car.app.SurfaceContainer
 import androidx.car.app.testing.TestAppManager
 import androidx.car.app.testing.TestCarContext
+import com.carlyrics.lyrics.LyricLine
+import com.carlyrics.lyrics.LyricsState
 import com.carlyrics.media.MediaState
 import com.carlyrics.media.TrackInfo
 import org.junit.Assert.*
@@ -35,9 +37,27 @@ class TitaniumFlowTest {
 
     @Test fun excludesOtherRecordings() {
         assertTrue(TitaniumFlow.matches(original))
+        assertTrue(TitaniumFlow.matches(original.copy(title = "TITANIUM", artist = "David Guetta, Sia")))
+        assertTrue(TitaniumFlow.matches(original.copy(title = "Titanium [ft. Sia] - Lossless")))
+        assertFalse(TitaniumFlow.matches(original.copy(title = "Titanium (feat. Sia) - Live")))
+        assertFalse(TitaniumFlow.matches(original.copy(title = "Titanium Acoustic")))
+        assertFalse(TitaniumFlow.matches(original.copy(title = "Titanium 2")))
+        assertFalse(TitaniumFlow.matches(original.copy(durationMillis = 210000L)))
         assertFalse(TitaniumFlow.matches(original.copy(title = "Titanium (Remix)")))
         assertFalse(TitaniumFlow.matches(original.copy(artist = "Other")))
         assertFalse(TitaniumFlow.matches(original.copy(durationMillis = null)))
+    }
+
+    @Test fun automaticSelectionUsesTheMediaClock() {
+        fun position(track: TrackInfo?) = TitaniumFlow.positionFor(track, 1000L)
+        assertNull(position(null))
+        assertNull(position(original.copy(playbackPositionMillis = null)))
+        assertNull(position(original.copy(playbackPositionMillis = -1L)))
+        assertNull(position(original.copy(playbackPositionMillis = TitaniumFlow.END)))
+        assertNull(position(original.copy(durationMillis = 244000L, playbackPositionMillis = 244000L)))
+        assertEquals(0L, position(original.copy(playbackPositionMillis = 0L)))
+        assertEquals(68130L, position(original.copy(playbackSpeed = 1f)))
+        assertEquals(69130L, position(original.copy(isPlaying = true, playbackSpeed = 1f)))
     }
 
     @Test fun vocalTimingAndSyllables() {
@@ -98,17 +118,45 @@ class TitaniumFlowTest {
         }
         try {
             callback.onSurfaceAvailable(container)
-            seek(68130)
+            val looper = shadowOf(Looper.getMainLooper())
+            val other = original.copy(title = "Another song",
+                lyrics = LyricsState.Found(listOf(LyricLine(0L, "Ordinary lyrics")), synced = true))
+            MediaState.set(other)
+            looper.idle()
             val normal = bitmap.copy(bitmap.config!!, false)
-            callback.startPreview()
+
+            // No menu click. The new song takes over even before LRCLIB responds.
+            MediaState.set(original.copy(isPlaying = true, playbackSpeed = 1f,
+                playbackPositionMillis = 0L, playbackUpdatedAtElapsedMillis = SystemClock.elapsedRealtime()))
+            looper.idle()
+            assertEquals(TitaniumFlow.PAPER, bitmap.getPixel(0, 0))
+            fun panel(source: Bitmap) = Bitmap.createBitmap(source, 0, 0, source.width, 480)
+            val opening = panel(bitmap)
+            looper.idleFor(450, TimeUnit.MILLISECONDS)
+            assertFalse(opening.sameAs(panel(bitmap)))
+            seek(68130)
             val chorus = bitmap.copy(bitmap.config!!, false)
             assertFalse(chorus.sameAs(normal))
+            LyricsDisplaySettings.setMediaControlsEnabled(true)
+            looper.idle()
+            assertFalse(chorus.sameAs(bitmap))
+            assertEquals(TitaniumFlow.PAPER, bitmap.getPixel(0, 0))
+            LyricsDisplaySettings.setMediaControlsEnabled(false)
+            looper.idle()
+            assertTrue(chorus.sameAs(bitmap))
+            MediaState.set(original.copy(lyrics = other.lyrics))
+            looper.idle()
+            assertTrue(chorus.sameAs(bitmap))
+            MediaState.set(other)
+            looper.idle()
+            assertTrue(normal.sameAs(bitmap))
+            seek(68130)
+            assertTrue(chorus.sameAs(bitmap))
             seek(54900)
             assertFalse(chorus.sameAs(bitmap))
             seek(68130)
             assertTrue(chorus.sameAs(bitmap))
 
-            val looper = shadowOf(Looper.getMainLooper())
             MediaState.set(original.copy(isPlaying = true, playbackSpeed = 1f,
                 playbackUpdatedAtElapsedMillis = SystemClock.elapsedRealtime()))
             looper.idleFor(150, TimeUnit.MILLISECONDS)
@@ -121,7 +169,7 @@ class TitaniumFlowTest {
             seek(65000)
             val early = bitmap.copy(bitmap.config!!, false)
             seek(65630)
-            assertFalse(early.sameAs(bitmap))
+            assertFalse(panel(early).sameAs(panel(bitmap)))
             seek(65000)
             assertTrue(early.sameAs(bitmap))
             seek(68130)
@@ -131,23 +179,24 @@ class TitaniumFlowTest {
             seek(78000)
             val spectrum = bitmap.copy(bitmap.config!!, false)
             seek(78200)
-            assertFalse(spectrum.sameAs(bitmap))
+            assertFalse(panel(spectrum).sameAs(panel(bitmap)))
             seek(92000)
-            assertFalse(spectrum.sameAs(bitmap))
+            assertFalse(panel(spectrum).sameAs(panel(bitmap)))
             seek(78000)
             assertTrue(spectrum.sameAs(bitmap))
             spectrum.recycle()
             seek(68130)
 
-            // A paused preview must survive the old 90-second timeout.
-            looper.idleFor(95, TimeUnit.SECONDS)
+            // A pause longer than the whole song does not disable the renderer.
+            looper.idleFor(360, TimeUnit.SECONDS)
             seek(180000)
             seek(68130)
             assertTrue(chorus.sameAs(bitmap))
 
-            // The second chorus repeats on the same beat grid.
+            // The same chorus repeats above the advancing progress bar.
             seek(144320)
-            assertTrue(chorus.sameAs(bitmap))
+            assertTrue(panel(chorus).sameAs(panel(bitmap)))
+            assertFalse(chorus.sameAs(bitmap))
             for (ms in listOf(0L, 15800L, 91400L, 172400L, 230000L, 244000L)) {
                 seek(ms)
                 val frame = bitmap.copy(bitmap.config!!, false)
@@ -160,20 +209,33 @@ class TitaniumFlowTest {
             }
             System.getenv("FLOW_VIDEO")?.let { exportVideo(bitmap, it, ::seek) }
             seek(TitaniumFlow.END)
+            assertNotEquals(TitaniumFlow.PAPER, bitmap.getPixel(0, 0))
             seek(68130)
-            assertFalse(chorus.sameAs(bitmap))
-            callback.startPreview()
-            MediaState.set(original.copy(durationMillis = 244000L, playbackPositionMillis = 244000L))
-            looper.idle()
-            seek(68130)
-            assertFalse(chorus.sameAs(bitmap))
-            callback.startPreview()
             assertTrue(chorus.sameAs(bitmap))
             callback.onClick(512f, 288f)
-            assertFalse(chorus.sameAs(bitmap))
+            assertTrue(chorus.sameAs(bitmap))
+            LyricsDisplaySettings.setAnimatedLyricsEnabled(false)
+            looper.idle()
+            assertNotEquals(TitaniumFlow.PAPER, bitmap.getPixel(0, 0))
+            LyricsDisplaySettings.setAnimatedLyricsEnabled(true)
+            looper.idle()
+            assertTrue(chorus.sameAs(bitmap))
+            callback.onSurfaceDestroyed(container)
+            callback.onSurfaceAvailable(container)
+            assertTrue(chorus.sameAs(bitmap))
+            MediaState.set(original.copy(playbackPositionMillis = null))
+            looper.idle()
+            assertNotEquals(TitaniumFlow.PAPER, bitmap.getPixel(0, 0))
+            seek(68130)
+            assertTrue(chorus.sameAs(bitmap))
+            MediaState.set(null)
+            looper.idle()
+            assertNotEquals(TitaniumFlow.PAPER, bitmap.getPixel(0, 0))
         } finally {
             callback.onSurfaceDestroyed(container)
             MediaState.set(null)
+            LyricsDisplaySettings.setAnimatedLyricsEnabled(true)
+            LyricsDisplaySettings.reset()
             surface.release()
             texture.release()
         }

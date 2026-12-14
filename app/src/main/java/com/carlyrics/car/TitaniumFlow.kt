@@ -19,17 +19,28 @@ internal class TitaniumFlow(assets: AssetManager) {
     companion object {
         const val START = 0L
         const val END = 245_134L
-        private const val PAPER = 0xff080911.toInt()
+        const val PAPER = 0xff080911.toInt()
         private const val UNSUNG = 0xffb8c3dd.toInt()
         private const val PITCH = 151f
         private const val LEAD = 530
         private const val TURN = 760
 
-        fun matches(track: TrackInfo): Boolean {
-            val title = track.title.lowercase()
-            return title.startsWith("titanium") && "remix" !in title && "live" !in title &&
-                track.artist?.contains("Guetta", ignoreCase = true) == true &&
-                (track.durationMillis ?: 0L) in 243_000L..247_000L
+        // Only the album version has a score. Accept common player credit formats.
+        private val title = Regex(
+            """titanium(?:[\s(–—\[-]+(?:feat(?:uring)?|ft|with)\.?\s+sia[)\]]?)?(?:[\s•·|/-]+\(?lossless\)?)?""",
+            RegexOption.IGNORE_CASE
+        )
+        private val artist = Regex("""\bdavid\s+guetta\b""", RegexOption.IGNORE_CASE)
+
+        fun matches(track: TrackInfo): Boolean =
+            (track.durationMillis ?: 0L) in 243_000L..247_000L &&
+                title.matches(track.title.trim()) && artist.containsMatchIn(track.artist.orEmpty())
+
+        fun positionFor(track: TrackInfo?, now: Long): Long? {
+            if (track == null || !matches(track)) return null
+            val position = if (track.isPlaying) track.estimatedPositionMillis(now)
+                else track.playbackPositionMillis
+            return position?.takeIf { it in START until minOf(END, track.durationMillis ?: END) }
         }
     }
 
@@ -77,7 +88,6 @@ internal class TitaniumFlow(assets: AssetManager) {
     fun draw(canvas: Canvas, area: Rect, ms: Long) = with(canvas) {
         val saved = save()
         clipRect(area)
-        drawColor(PAPER)
         translate(area.exactCenterX(), area.exactCenterY())
         val unit = min(area.width() / 1000f, area.height() / 510f)
         scale(unit, unit)
