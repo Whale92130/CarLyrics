@@ -13,33 +13,33 @@ The animation follows the media position, including pause and seek. It ends at
 mismatched track, missing position, surface destruction or a 5:05 wall-clock
 timeout. No audio is bundled, captured or sent from the device.
 
-## Motion and timing
+## Scrolling and color
 
-Each cue positions two neighbouring compositions on a shared moving canvas.
-The view pulls back to show both phrases on either side of a thin divider. Supporting words
-move into headers while the accented word grows. The instrumental passages
-use a ribbon drawn from curves on the same 126 BPM grid.
+The active line sits between a dim previous line and a preview of the next
+phrase. Short lines move up over 760 ms. Longer lines follow a horizontal
+path timed to the vocal, with feathered margins and whole words in the
+preview. Consecutive standalone title repeats stay in the same place.
+The long instrumental breaks show the title and artist.
 
-| Start | Passage | Motion |
-| --- | --- | --- |
-| 0:00 | Intro | Curves open around the title and artist |
-| 0:16 | Verse 1 | Loud expands, quiet recedes, the baseline rises on UP |
-| 0:46 and 2:02 | Build | A cool reflection, red rising FIRE and margins closing on AIM |
-| 1:02 and 2:18 | Chorus | SHOOT launches, DOWN sinks and the line catches FALL before opening into TITANIUM |
-| 1:32 | Verse 2 | A cut separates the words, GHOST leaves a faint outline and BREAK splits in two |
-| 2:49 | Bridge | Heavy type, accelerating RUN and a reflection crossing GLASS |
-| 3:04 | Final choruses | Alternating title treatments and vertical transitions |
-| 3:46 | Final title | The ribbon resolves to a single line and fades |
+Each word is drawn as a whole. A soft edge advances through the text using
+the font's measured glyph widths. White marks ordinary words. Warm colors
+highlight intensity, blue marks the title and violet carries quieter phrases.
+Selected words glow for up to 1.05 seconds after their vocal ends. The layout
+uses [Manrope ExtraBold](app/src/main/assets/fonts/Manrope-OFL.txt) under
+the SIL Open Font License.
 
-The score in TitaniumFlow.kt was timed for a 245.134-second recording of the
-album track. Initial line estimates from [LRCLIB](https://lrclib.net/api/get/370992)
-were adjusted against the supplied audio. Waveform correlation places the
-[album preview](https://music.apple.com/us/album/titanium-feat-sia/693225996?i=693226464)
-at 43.016 seconds. The second chorus repeats 76.19 seconds after the first.
-Some words anticipate the vocal so the moving text lands on the syllable.
-Playback latency and different masters can shift alignment. The app doesn't
-run beat detection. [Anton](app/src/main/assets/fonts/Anton-OFL.txt) is bundled
-under the SIL Open Font License.
+## Timing
+
+TitaniumScore.kt holds the word timings for the supplied 245.134-second
+album mix. Initial estimates from [LRCLIB](https://lrclib.net/api/get/370992)
+were adjusted by listening to the recording. Mark entries place a syllable
+boundary at a letter count and a millisecond offset from the word onset.
+The renderer interpolates between these points. Timings are hand estimates,
+so different releases and display latency may shift alignment.
+
+TitaniumFlow.kt derives the scroll, highlight and afterglow directly from
+playback position. Pausing holds the same frame. Seeking reconstructs the
+frame immediately. The renderer doesn't need a microphone or live analysis.
 
 ## Reproduce the render
 

@@ -40,6 +40,30 @@ class TitaniumFlowTest {
         assertFalse(TitaniumFlow.matches(original.copy(durationMillis = null)))
     }
 
+    @Test fun vocalTimingAndSyllables() {
+        val lines = TitaniumScore.lines
+        assertTrue(lines.zipWithNext().all { (a, b) -> a.end <= b.start })
+        assertTrue(lines.last().end < TitaniumFlow.END)
+        for (line in lines) {
+            assertTrue(line.words.zipWithNext().all { (a, b) -> a.end <= b.start })
+            line.pan?.let { assertTrue(it.first >= line.start && it.last in it.first + 1..line.end) }
+            for (word in line.words) {
+                assertTrue(word.start < word.end)
+                assertEquals(0f, word.cursor(word.start), 0f)
+                assertEquals(word.text.length.toFloat(), word.cursor(word.end), 0f)
+                var position = 0f
+                for (t in word.start..word.end step 10) {
+                    val next = word.cursor(t)
+                    assertTrue(next >= position && next <= word.text.length)
+                    position = next
+                }
+            }
+        }
+        val title = lines.flatMap { it.words }.first { it.text == "titanium" }
+        assertTrue(title.glow)
+        assertEquals(4f, title.cursor(title.start + 1110), .001f)
+    }
+
     @Test fun renderOnCarHost() {
         val host = TestCarContext.createCarContext(RuntimeEnvironment.getApplication())
         LyricsScreen(host).onGetTemplate()
@@ -77,14 +101,13 @@ class TitaniumFlowTest {
             looper.idleFor(150, TimeUnit.MILLISECONDS)
             assertTrue(chorus.sameAs(bitmap))
 
-            // The whole composition holds still once FALL meets the line.
-            seek(64810)
-            val falling = bitmap.copy(bitmap.config!!, false)
-            seek(64990)
-            assertFalse(falling.sameAs(bitmap))
-            val landed = bitmap.copy(bitmap.config!!, false)
+            // Color continues across the held vowel without shifting the glyphs.
+            seek(65000)
+            val early = bitmap.copy(bitmap.config!!, false)
             seek(65630)
-            assertTrue(landed.sameAs(bitmap))
+            assertFalse(early.sameAs(bitmap))
+            seek(65000)
+            assertTrue(early.sameAs(bitmap))
             seek(68130)
             assertTrue(chorus.sameAs(bitmap))
 
