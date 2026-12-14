@@ -4,6 +4,7 @@ plugins {
 }
 
 android {
+    testOptions.unitTests.isIncludeAndroidResources = true
     namespace = "com.carlyrics"
     compileSdk {
         version = release(36) {
@@ -45,6 +46,8 @@ dependencies {
     implementation(libs.material)
     implementation(libs.androidx.car.app)
     testImplementation(libs.junit)
+    testImplementation("org.robolectric:robolectric:4.16.1")
+    testImplementation("androidx.car.app:app-testing:1.7.0")
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
 }

@@ -47,7 +47,7 @@ class LyricsScreen(carContext: CarContext) : Screen(carContext) {
                             )
                             .setOnClickListener {
                                 carContext.getCarService(ScreenManager::class.java)
-                                    .push(LyricsMenuScreen(carContext))
+                                    .push(LyricsMenuScreen(carContext, surfaceCallback::startPreview))
                             }
                             .build()
                     )

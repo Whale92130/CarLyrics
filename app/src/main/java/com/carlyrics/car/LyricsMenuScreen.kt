@@ -5,16 +5,25 @@ import androidx.car.app.Screen
 import androidx.car.app.model.Action
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.ParkedOnlyOnClickListener
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import androidx.car.app.model.Toggle
 import com.carlyrics.AppReset
 import com.carlyrics.LyricsResync
 
-class
-LyricsMenuScreen(carContext: CarContext) : Screen(carContext) {
+class LyricsMenuScreen(carContext: CarContext, private val preview: () -> Unit) : Screen(carContext) {
 
     override fun onGetTemplate(): Template {
+        val previewRow = Row.Builder()
+            .setTitle("Titanium • parked preview")
+            .addText("Play the original track at 0:45. Tap lyrics to exit.")
+            .setOnClickListener(ParkedOnlyOnClickListener.create {
+                preview()
+                finish()
+            })
+            .build()
+
         val lightModeRow = Row.Builder()
             .setTitle("Light mode")
             .addText("Use a light lyrics surface")
@@ -85,6 +94,7 @@ LyricsMenuScreen(carContext: CarContext) : Screen(carContext) {
             .setHeaderAction(Action.BACK)
             .setSingleList(
                 ItemList.Builder()
+                    .addItem(previewRow)
                     .addItem(recenterLyricsRow)
                     .addItem(fixLyricsRow)
                     .addItem(clusterInstructionsRow)

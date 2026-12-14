@@ -45,6 +45,29 @@ class LyricsSurfaceCallback : SurfaceCallback {
     private var dismissedGetMarriedTrackKey: String? = null
     private val transportButtons = mutableListOf<TransportButton>()
 
+    private val flow by lazy { TitaniumFlow() }
+    private var previewUntil = 0L
+    private var drawingPreview = false
+
+    fun startPreview() {
+        previewUntil = SystemClock.elapsedRealtime() + 90_000L
+        render()
+        updateTicker()
+    }
+
+    private fun previewPosition(track: TrackInfo?): Long? {
+        val now = SystemClock.elapsedRealtime()
+        if (previewUntil == 0L) return null
+        val position = if (track?.isPlaying == true) track.estimatedPositionMillis(now)
+            else track?.playbackPositionMillis
+        if (now >= previewUntil || track == null || !TitaniumFlow.matches(track) ||
+            position == null || position >= TitaniumFlow.END) {
+            previewUntil = 0L
+            return null
+        }
+        return position.takeIf { it >= TitaniumFlow.START }
+    }
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() {
@@ -91,6 +114,8 @@ class LyricsSurfaceCallback : SurfaceCallback {
         MediaState.stopObserving(trackListener)
         LyricsDisplaySettings.stopObserving(settingsListener)
         mainHandler.removeCallbacks(ticker)
+        previewUntil = 0L
+        drawingPreview = false
         this.surfaceContainer = null
         this.visibleArea = null
         this.stableArea = null
@@ -101,6 +126,12 @@ class LyricsSurfaceCallback : SurfaceCallback {
     }
 
     override fun onClick(x: Float, y: Float) {
+        if (previewUntil != 0L) {
+            previewUntil = 0L
+            render()
+            updateTicker()
+            return
+        }
         if (getMarriedButtonBounds?.contains(x, y) == true) {
             dismissedGetMarriedTrackKey = MediaState.current?.lookupKey
             getMarriedButtonBounds = null
@@ -146,6 +177,13 @@ class LyricsSurfaceCallback : SurfaceCallback {
         try {
             val track = MediaState.current
             val area = drawableArea(canvas, container)
+            val preview = previewPosition(track)
+            drawingPreview = preview != null
+            if (preview != null) {
+                canvas.drawColor(0xff080911.toInt())
+                flow.draw(canvas, area, preview)
+                return
+            }
             configurePaints()
             canvas.drawColor(backgroundColor())
             val showGetMarriedButton = shouldShowGetMarriedButton(track)
@@ -650,6 +688,13 @@ class LyricsSurfaceCallback : SurfaceCallback {
     private fun updateTicker() {
         mainHandler.removeCallbacks(ticker)
 
+        if (surfaceContainer == null) return
+        if (drawingPreview) {
+            val remaining = (previewUntil - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
+            val playing = MediaState.current?.let { it.isPlaying && it.playbackSpeed > 0f } == true
+            mainHandler.postDelayed(ticker, if (playing) minOf(33L, remaining) else remaining)
+            return
+        }
         val now = SystemClock.elapsedRealtime()
         if (isLyricTransitionActive(now)) {
             mainHandler.postDelayed(ticker, TICK_MILLIS)
