@@ -12,6 +12,18 @@ destruction, or after 90 seconds. The HUD publisher is unchanged. No audio
 is bundled, recorded, or sent from the device. The experiment draws directly
 on the existing navigation surface and is intended for sideloaded testing.
 
+## Motion
+
+Each word moves as a single piece of type. The opening impact reflects off
+the steel lettering. The outline of NOTHING empties the phrase before LOSE
+drops away. FIRE rises in red and orange, then the pair recedes on AWAY.
+RICOCHET changes direction on successive beats. The margins close around AIM.
+
+In the chorus, SHOOT crosses the frame and DOWN sinks. FALL drops beside
+the refusal and stops on a solid line. That line opens into the title, where
+a single cool reflection follows the sustained note. The renderer bundles
+[Anton](app/src/main/assets/fonts/Anton-OFL.txt) under the SIL Open Font License.
+
 ## Timing and reproduction
 
 The score in TitaniumFlow.kt uses a 126 BPM grid, vocal cues checked against

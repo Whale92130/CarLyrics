@@ -20,7 +20,7 @@ import com.carlyrics.R
  */
 class LyricsScreen(carContext: CarContext) : Screen(carContext) {
 
-    private val surfaceCallback = LyricsSurfaceCallback()
+    private val surfaceCallback = LyricsSurfaceCallback(carContext.assets)
 
     init {
         lifecycle.addObserver(object : DefaultLifecycleObserver {

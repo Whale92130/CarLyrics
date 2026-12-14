@@ -31,7 +31,7 @@ import kotlin.math.sqrt
  * The text is dynamically sized so the current lyric stays within two lines
  * without being clipped by the surface edges.
  */
-class LyricsSurfaceCallback : SurfaceCallback {
+class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceCallback {
 
     private var surfaceContainer: SurfaceContainer? = null
     private var visibleArea: Rect? = null
@@ -45,7 +45,7 @@ class LyricsSurfaceCallback : SurfaceCallback {
     private var dismissedGetMarriedTrackKey: String? = null
     private val transportButtons = mutableListOf<TransportButton>()
 
-    private val flow by lazy { TitaniumFlow() }
+    private val flow by lazy { TitaniumFlow(assets) }
     private var previewUntil = 0L
     private var drawingPreview = false
 

@@ -77,6 +77,17 @@ class TitaniumFlowTest {
             looper.idleFor(150, TimeUnit.MILLISECONDS)
             assertTrue(chorus.sameAs(bitmap))
 
+            // The whole composition holds still once FALL meets the line.
+            seek(64180)
+            val falling = bitmap.copy(bitmap.config!!, false)
+            seek(64360)
+            assertFalse(falling.sameAs(bitmap))
+            val landed = bitmap.copy(bitmap.config!!, false)
+            seek(65000)
+            assertTrue(landed.sameAs(bitmap))
+            seek(67500)
+            assertTrue(chorus.sameAs(bitmap))
+
             System.getenv("FLOW_FRAMES")?.let { directory ->
                 File(directory).mkdirs()
                 for (i in 0 until 930) {
