@@ -7,12 +7,13 @@ import android.graphics.Typeface
 /** The spectrum and count-in share the lyric clock, including when seeking backwards. */
 internal class SongBreaks(score: SongScore, font: Typeface) {
     companion object {
-        private const val MIN_GAP = 15_000
+        private const val MIN_GAP = 8_000
         const val EXIT = 295
         const val ENTER = 80
         private const val DIGIT_MS = 1_000
         private const val COUNT_IN_MS = 3 * DIGIT_MS
         private const val OPEN_MS = 430
+        private const val CARD_FADE_MS = 210
     }
 
     private val title = score.song.title
@@ -22,6 +23,8 @@ internal class SongBreaks(score: SongScore, font: Typeface) {
         Gap(line.end, next?.start ?: score.song.duration.toInt(), outro = next == null)
     }
     private val opening = Gap(0, score.lines.first().start)
+    // End short credits before the first lyric starts moving into view.
+    private val cardEnd = opening.end - ENTER
     val gaps = (listOf(opening) + afterLine).filter { it.hasSpectrum }
 
     data class Gap(val start: Int, val end: Int, val outro: Boolean = false) {
@@ -49,10 +52,18 @@ internal class SongBreaks(score: SongScore, font: Typeface) {
         return u * u * (3 - 2 * u)
     }
 
+    fun footerReserve(time: Long): Float {
+        // Resizing the canvas under a visible title changes glyph measurements on every frame.
+        // Switch layouts while the short card and incoming line are both invisible.
+        if (!opening.hasSpectrum && time < opening.end) return if (time < cardEnd) 0f else 1f
+        val outside = maxOf(opening.end - time, time - afterLine.last().start)
+        return 1f - ease(outside / 550f)
+    }
+
     fun draw(canvas: Canvas, time: Int, sceneWidth: Float, drop: Spark?) = with(canvas) {
         // A short intro still gets credits, without a countdown.
-        if (!opening.hasSpectrum && time < opening.end) {
-            credits(sceneWidth, ease((opening.end - time) / 210f))
+        if (!opening.hasSpectrum && time < cardEnd) {
+            credits(sceneWidth, ease((cardEnd - time) / CARD_FADE_MS.toFloat()))
             return@with
         }
         val gap = gaps.firstOrNull { time in it.start until it.end }

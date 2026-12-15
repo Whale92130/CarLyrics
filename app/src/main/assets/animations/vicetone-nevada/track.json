@@ -1,0 +1,41 @@
+{
+  "id": "vicetone-nevada",
+  "title": "Nevada",
+  "artist": "Vicetone & Cozi Zuehlsdorff",
+  "title_aliases": [
+    "Nevada (feat. Cozi Zuehlsdorff)",
+    "Nevada (with Cozi Zuehlsdorff)"
+  ],
+  "artist_aliases": [
+    "Vicetone",
+    "Vicetone feat. Cozi Zuehlsdorff",
+    "Vicetone/Cozi Zuehlsdorff"
+  ],
+  "duration_ms": 208550,
+  "palette": {
+    "WHITE": "#FFF7E8",
+    "ICE": "#83DDE9",
+    "SUN": "#FFCB78",
+    "FIRE": "#FF9664",
+    "VIOLET": "#ADB9FF",
+    "ROSE": "#FFAD96"
+  },
+  "spark": {
+    "fill": "SUN",
+    "rim": "ICE",
+    "emphasis": "#222D56",
+    "windows_ms": [
+      [
+        48387,
+        79355
+      ],
+      [
+        156774,
+        187742
+      ]
+    ]
+  },
+  "levels": "vicetone-nevada.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

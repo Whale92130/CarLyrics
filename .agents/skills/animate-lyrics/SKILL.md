@@ -38,8 +38,9 @@ Set all six roles in the top-level palette of song.json. The names are cue roles
 {"words":[{"text":"Night","start":5200,"end":5600},{"text":"RISING","start":5640,"end":6760,"color":"ICE","marks":[[3,460]]}]}
 ~~~
 
-3. Follow Titanium's restrained motion. Use clean vertical transitions, horizontal travel only where the line needs it, progressive letter fill and meaningful colors. Capitalize key words sparingly. Let the color settle smoothly when each word ends, without a pulse. Keep whole glyphs still. No emoji or letter jitter. Preserve the wide layout and title and artist cards. Show the pulsing circular waveform only in vocal gaps lasting at least 15 seconds, never behind lyrics. Keep lyrics visible without a waveform during shorter gaps. If no gap qualifies, omit the waveform entirely. Use exactly three one-second count-in steps ending on the next vocal after a qualifying gap. No countdown on the outro.
-4. Check the result with the bundled validator. Review every flagged gap, and separately check vocal accuracy by ear.
+3. Follow Titanium's restrained motion. Use clean vertical transitions, horizontal travel only where the line needs it, progressive letter fill and meaningful colors. Capitalize key words sparingly. Let the color settle smoothly when each word ends, without a pulse. Keep whole glyphs still. No emoji or letter jitter. Preserve the wide layout and title and artist cards. Show the pulsing circular waveform only in vocal gaps lasting at least 8 seconds, never behind lyrics. Keep lyrics visible without a waveform during shorter gaps. If no gap qualifies, omit the waveform entirely. Use exactly three one-second count-in steps ending on the next vocal after a qualifying gap. No countdown on the outro.
+4. Keep title and artist cards still. Fit each credit once per viewport size and keep its scale, center, baseline and margins fixed through the fade. Animate opacity only. On a short intro, finish the fade before the first lyric enters and switch to the footer layout while the card is invisible. Never ease reserved footer space under a visible card. Leave the long-intro waveform and count-in timing intact.
+5. Check the result with the bundled validator. Review every flagged gap, and separately check vocal accuracy by ear.
 
 ~~~sh
 python3 .agents/skills/animate-lyrics/scripts/check_score.py /tmp/new-song/song.json
@@ -50,10 +51,14 @@ python3 .agents/skills/animate-lyrics/scripts/check_score.py /tmp/new-song/song.
 Use the Spark preview of *I Really Want to Stay at Your House* as the reference. Default to the ordinary lyric animation. Listen for a distinct buildup or moment of restraint followed by a sudden, sustained change in bass and rhythmic energy. Skip this effect for ordinary chorus changes, isolated drum hits, steady grooves and uncertain cases. Choose only the drops that benefit from the contrast. A song can have none.
 
 - Mark each selected bass impact and release by ear in the exact recording. The vocal pickup may precede the hit. Use playback time for the entire effect so pausing and seeking reproduce the same frame.
-- On impact, expand a solid circle from the center to the farthest corner of the lyric area in about 460 ms, starting fast and easing out. Use the song's dominant artwork color for the disc and its second signature color for a thin leading shockwave. Add a bright rim and a few short tapered rays. Fade those accents within 380 ms.
+- On impact, expand a solid circle from the center of the full app surface to its farthest corner in about 460 ms, starting fast and easing out. Use the song's dominant artwork color for the disc and its second signature color for a thin leading shockwave. Add a bright rim and a few short tapered rays. Fade those accents within 380 ms.
+- Cover 100% of the drawable app area, including the space behind playback controls, title, artist, progress bar and all margins. Keep Android Auto system insets clear. Draw the player and lyrics through the same moving circle so their colors change exactly where the edge passes. Keep the controls in place and the user’s light-mode preference intact.
+- On a bright drop, use black for the title, artist, saved icon, played progress and transport icons. Use a translucent dark track for remaining progress and transparent button interiors with dark outlines. Restore the usual colors on contraction.
 - Change the lyric colors only inside the moving circle. Keep the normal type, position, scrolling, word timing and progressive fill. On a bright field use black and a deep shade of the secondary hue for emphasis. On a dark field use a light neutral and a contrasting tint. Check readability across the moving edge. Yellow and navy are specific to the reference song.
 - Hold the solid field through the drop. Contract it to the center over roughly 640 ms, ending at the musical release. Restore the ordinary palette as the edge retreats. Leave out extra bursts, shaking, flying text and post-word pulses.
-- The brief shockwave is separate from the audio waveform. Preserve the 15-second vocal-gap rule. Review the lead-in, impact, hold and return with audio, and verify that passages without selected drops remain unchanged.
+- The brief shockwave is separate from the audio waveform. Preserve the 8-second vocal-gap rule. Review the lead-in, impact, hold and return with audio, and verify that passages without selected drops remain unchanged.
+
+For bright drops, use the built-in `spark` object in song.json. Set `fill` and `rim` to palette roles, `emphasis` to a dark hex color and `windows_ms` to ordered [impact, release] pairs. See ANIMATIONS.md. Omit this object for songs without selected drops.
 
 ## Add to the app
 
@@ -66,7 +71,7 @@ Use the catalog in app/src/main/assets/animations. For preview-only requests, us
 python3 .agents/skills/animate-lyrics/scripts/check_score.py /tmp/new-song/song.json --install
 ~~~
 
-3. Keep the audio and all exports outside Git. Keep the HUD, controls and parking behavior unchanged. For a selected strong drop, use existing renderer support if available. If the effect needs custom drawing, scope it to the selected recording and its marked windows. Keep preview-only changes in the isolated checkout. Leave the renderer unchanged for ordinary songs. If the user requests a push, review the diff and include only the intended song's files on the requested branch.
+3. Keep the audio and all exports outside Git. Preserve HUD behavior, control placement, tap targets and parking behavior. For a selected strong drop, use existing renderer support if available. If the effect needs custom drawing, scope it to the selected recording and its marked windows. Keep preview-only changes in the isolated checkout. Leave the renderer unchanged for ordinary songs. If the user requests a push, review the diff and include only the intended song's files on the requested branch.
 
 ## Verify and deliver
 
@@ -77,6 +82,6 @@ bash gradlew testDebugUnitTest assembleDebug
 python3 .agents/skills/animate-lyrics/scripts/render.py artist-title-version "path/to/audio.mp3" /tmp/new-song/preview.mp4
 ~~~
 
-The render helper chooses the installed ID, runs the Android car surface exporter, adds the supplied audio and checks both durations. Use a new MP4 path each time. Inspect frames of the new song at 800 × 360, 1440 × 540, 1280 × 480 and inset wide sizes. Check that credits fit and lyrics and short pauses have no waveform. During qualifying gaps verify the ring stays circular, fits inside the display and pulses with the bass in both palette colors. Check paused and repeated frames at the same timestamp for identical geometry. Review the beginning, hooks, instrumental transitions and ending with the audio. Fix drift before delivery.
+The render helper chooses the installed ID, runs the Android car surface exporter, adds the supplied audio and checks both durations. Use a new MP4 path each time. Inspect frames of the new song at 800 × 360, 1440 × 540, 1280 × 480 and inset wide sizes. Check that credits fit and lyrics and short pauses have no waveform. Step through the last 600 ms before the first vocal on compact and wide hosts. Compare the title and artist bounds before and during the fade, excluding the moving progress bar. Check for sideways jumps, resizing or overlap with lyrics. During qualifying gaps verify the ring stays circular, fits inside the display and pulses with the bass in both palette colors. For each drop, inspect the moving edge across the footer, confirm all four corners fill, and check progress and player icons during the hold and after the return. Check paused and repeated frames at the same timestamp for identical geometry. Review the beginning, hooks, instrumental transitions and ending with the audio. Fix drift before delivery.
 
 Return a playable preview, the song ID, changes and debug APK when built. Report uncertain timing, missing tests and whether the branch was pushed. Distinguish a simulation from a real head unit. Test only while parked.

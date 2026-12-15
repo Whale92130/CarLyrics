@@ -3,6 +3,7 @@ package com.carlyrics.car
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.os.Looper
@@ -14,6 +15,7 @@ import com.carlyrics.media.MediaState
 import com.carlyrics.media.TrackInfo
 import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -66,23 +68,60 @@ class SongRenderTest {
                         looper.idle()
                         val spark = song.spark
                         val window = spark?.windows?.firstOrNull { ms.toInt() in it }
-                        // Sample above the lyrics, clear of controls and feathered edges.
-                        val pixel = bitmap.getPixel(area.right - area.width() / 12, area.top)
-                        if (window == null) assertEquals(LyricFlow.PAPER, pixel)
-                        else if (ms in (window.first + 460)..(window.last - 640)) {
-                            assertEquals(spark.fill, pixel)
+                        val progressX = area.left + area.width() / 12
+                        if (window == null) {
+                            assertEquals(LyricFlow.PAPER, bitmap.getPixel(area.left, area.bottom - 1))
+                            if (ms > song.duration / 10) {
+                                assertEquals(Color.WHITE, bitmap.getPixel(progressX, area.bottom - 7))
+                            }
+                        } else if (ms in (window.first + 460)..(window.last - 640)) {
+                            // Include the control column and both corners below the progress bar.
+                            for (x in listOf(area.left, area.right - 1)) {
+                                for (y in listOf(area.top, area.bottom - 1)) {
+                                    val pixel = bitmap.getPixel(x, y)
+                                    for (shift in 0..16 step 8) {
+                                        // Feathered edges can round a channel by one.
+                                        val delta = ((pixel shr shift) and 255) - ((spark.fill shr shift) and 255)
+                                        assertTrue("Unfilled corner at $x,$y, $ms ms", kotlin.math.abs(delta) <= 1)
+                                    }
+                                }
+                            }
+                            if (ms > song.duration / 10) {
+                                assertEquals(Color.BLACK, bitmap.getPixel(progressX, area.bottom - 7))
+                            }
+                            if (output == null && score.showFooter(ms)) {
+                                val footerHeight = area.height() / 8
+                                val pixels = IntArray(area.width() * footerHeight)
+                                bitmap.getPixels(pixels, 0, area.width(), area.left, area.bottom - 15 - footerHeight,
+                                    area.width(), footerHeight)
+                                assertTrue("Missing dark footer at $ms", pixels.count { it == Color.BLACK } > 100)
+                            }
                         }
                     }
                     if (output != null) {
                         exportVideo(bitmap, output, song.duration, ::seek)
                         continue
                     }
+                    if (song.id == "rosa-walton-your-house") {
+                        // The progress indicator moves. The entire card above it must stay still.
+                        fun card(ms: Long): Bitmap {
+                            seek(ms)
+                            return Bitmap.createBitmap(bitmap, area.left, area.top, area.width(), area.height() - 18)
+                        }
+                        val opening = card(300L)
+                        for (ms in listOf(850L, 900L, 1000L, 1067L, 1100L)) {
+                            val frame = card(ms)
+                            assertTrue("Title moved at $ms on $area", opening.sameAs(frame))
+                            frame.recycle()
+                        }
+                        opening.recycle()
+                    }
                     val samples = listOf(score.lines.first(), score.lines[score.lines.size / 2], score.lines.last())
                     val times = samples.map { it.start + (it.end - it.start) / 2 } +
                         listOf(minOf(3000, score.lines.first().start / 2), song.duration.toInt() - 1)
                     val drops = song.spark?.windows.orEmpty().flatMap {
-                        listOf(it.first, it.first + 100, it.first + 1500, (it.first + it.last) / 2,
-                            it.last - 160, it.last + 1)
+                        listOf(it.first, it.first + 100, it.first + 460, it.first + 1500,
+                            (it.first + it.last) / 2, it.last - 640, it.last - 160, it.last + 1)
                     }
                     for (ms in (times + drops).distinct()) {
                         seek(ms.toLong())

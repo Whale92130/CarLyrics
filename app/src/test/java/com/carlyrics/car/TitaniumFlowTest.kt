@@ -187,13 +187,13 @@ class TitaniumFlowTest {
         assertNull(animation.breaks.gaps.last().number(244000))
     }
 
-    @Test fun onlyGapsOfAtLeastFifteenSecondsShowTheSpectrum() {
-        val short = SongBreaks.Gap(1000, 15999)
+    @Test fun onlyGapsOfAtLeastEightSecondsShowTheSpectrum() {
+        val short = SongBreaks.Gap(1000, 8999)
         assertFalse(short.hasSpectrum)
-        assertNull(short.number(15000))
-        assertTrue(SongBreaks.Gap(1000, 16000).hasSpectrum)
+        assertNull(short.number(8000))
+        assertTrue(SongBreaks.Gap(1000, 9000).hasSpectrum)
         assertEquals(
-            listOf(0 to 16450, 76769 to 92860, 230069 to 245134),
+            listOf(0 to 16450, 76769 to 92860, 213912 to 226119, 230069 to 245134),
             animation.breaks.gaps.map { it.start to it.end }
         )
     }
@@ -201,19 +201,21 @@ class TitaniumFlowTest {
     @Test fun shortBreakKeepsTheSungLineVisible() {
         val flow = animation
         val area = Rect(0, 0, 1000, 510)
-        // The 12.207 s gap after the last chorus used to clear the whole sheet.
+        // The 4.589 s pause in the second drop should still hold the lyric.
         fun center(ms: Long): Bitmap {
             val image = Bitmap.createBitmap(area.width(), area.height(), Bitmap.Config.ARGB_8888)
             image.eraseColor(LyricFlow.PAPER)
             flow.draw(Canvas(image), area, ms)
             return Bitmap.createBitmap(image, 0, 180, area.width(), 150)
         }
-        val held = center(216000)
+        val held = center(154500)
         val blank = Bitmap.createBitmap(held.width, held.height, Bitmap.Config.ARGB_8888)
         blank.eraseColor(titanium.palette.getValue("ICE"))
         assertFalse(held.sameAs(blank))
-        assertTrue(held.sameAs(center(220000)))
-        assertTrue(held.sameAs(center(224000)))
+        assertTrue(held.sameAs(center(155500)))
+        assertTrue(held.sameAs(center(156500)))
+        // The 12.207 s break in the third drop now has an animated ring.
+        assertFalse(center(216000).sameAs(center(220000)))
     }
 
     @Test fun pausedClockSurvivesPeriodicRefreshWithStaleSpeed() {
@@ -307,6 +309,7 @@ class TitaniumFlowTest {
                     var content = 0
                     var rightmost = 0
                     var controls = 0
+                    val rail = 8 + (area.height() * .155f).toInt() + 3
                     var footer = 0
                     for (i in pixels.indices) {
                         if (pixels[i] == LyricFlow.PAPER) continue
@@ -316,7 +319,7 @@ class TitaniumFlowTest {
                         when {
                             y > area.bottom - 15 -> Unit // progress
                             y > area.bottom - 70 -> footer++
-                            x < area.left + 85 -> controls++
+                            x >= area.right - rail -> controls++
                             else -> {
                                 content++
                                 rightmost = maxOf(rightmost, x - area.left)
@@ -325,9 +328,9 @@ class TitaniumFlowTest {
                     }
                     assertTrue("Empty lyrics at $ms", content > 1000)
                     if (ms == 20500L) {
-                        assertTrue("Right edge unused at $ms", rightmost > area.width() * .90f)
+                        assertTrue("Right edge unused at $ms", rightmost > (area.width() - rail) * .90f)
                     }
-                    assertTrue("Missing buttons at $ms", controls > 500)
+                    assertTrue("Missing media controls at $ms", controls > 500)
                     if (ms == 68130L) assertTrue("Missing footer", footer > 500)
                     System.getenv("FLOW_FRAMES")?.let { directory ->
                         val file = java.io.File(directory, "${area.width()}x${area.height()}-$ms.png")
@@ -342,6 +345,108 @@ class TitaniumFlowTest {
                 texture.release()
                 bitmap.recycle()
             }
+        }
+    }
+
+    @Test fun timingButtonsAdjustOnlyTheCurrentSongAcrossReconnects() {
+        val host = TestCarContext.createCarContext(RuntimeEnvironment.getApplication())
+        val image = Bitmap.createBitmap(800, 360, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(image)
+        val texture = SurfaceTexture(0)
+        val surface = object : Surface(texture) {
+            override fun lockCanvas(dirty: Rect?) = canvas
+            override fun unlockCanvasAndPost(canvas: Canvas) = Unit
+        }
+        val container = SurfaceContainer(surface, 800, 360, 160)
+        val looper = shadowOf(Looper.getMainLooper())
+        var callback = LyricsSurfaceCallback(host)
+        // Compare within a steady color field so the wipe itself cannot recolor the bar.
+        val paused = original.copy(playbackPositionMillis = 78000L)
+        val other = paused.copy(title = "Test track", playbackPositionMillis = 950L,
+            lyrics = LyricsState.Found(listOf(LyricLine(0L, "First"), LyricLine(1000L, "Second")), synced = true))
+        fun select(track: TrackInfo) {
+            MediaState.set(track)
+            looper.idle()
+        }
+        fun panel() = Bitmap.createBitmap(image, 80, 0, 640, 290)
+        fun progress() = Bitmap.createBitmap(image, 0, 345, 800, 15)
+        fun reveal() = callback.onClick(788f, 351f)
+        fun earlier() = callback.onClick(768f, 320f)
+        fun later() = callback.onClick(648f, 320f)
+        try {
+            LyricsDisplaySettings.setMediaControlsEnabled(true)
+            callback.onSurfaceAvailable(container)
+            select(paused.copy(playbackPositionMillis = 78100L))
+            val reference = panel()
+            select(paused)
+            earlier() // The initial tap only opens the controls.
+            assertEquals(0L, CarLyricOffsets(host).read(paused))
+            val bar = progress()
+            val unadjusted = panel()
+            assertFalse(reference.sameAs(unadjusted))
+            earlier()
+            assertTrue(reference.sameAs(panel()))
+            assertTrue(bar.sameAs(progress()))
+            assertEquals(paused, MediaState.current)
+            earlier()
+            assertEquals(200L, CarLyricOffsets(host).read(paused))
+            later()
+            assertEquals(100L, CarLyricOffsets(host).read(paused))
+
+            select(other)
+            reveal()
+            val first = panel()
+            assertEquals(0L, CarLyricOffsets(host).read(other))
+            earlier()
+            assertFalse(first.sameAs(panel()))
+            later()
+            assertTrue(first.sameAs(panel()))
+            later()
+            assertEquals(-100L, CarLyricOffsets(host).read(other))
+
+            callback.onSurfaceDestroyed(container)
+            callback = LyricsSurfaceCallback(host)
+            callback.onSurfaceAvailable(container)
+            select(paused)
+            assertTrue(reference.sameAs(panel()))
+            val hidden = image.copy(image.config!!, false)
+            reveal()
+            assertFalse(hidden.sameAs(image))
+            looper.idleFor(5100L, TimeUnit.MILLISECONDS)
+            assertTrue(hidden.sameAs(image))
+            reveal()
+            callback.onClick(762f, 180f) // Right-side play button dismisses timing.
+            assertTrue(hidden.sameAs(image))
+            hidden.recycle()
+            reveal()
+            System.getenv("FLOW_FRAMES")?.let { directory ->
+                select(original)
+                java.io.File(directory, "timing.png").outputStream().use {
+                    image.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+                select(paused)
+            }
+            LyricsDisplaySettings.setMediaControlsEnabled(false)
+            looper.idle()
+            earlier()
+            assertEquals(200L, CarLyricOffsets(host).read(paused))
+            later()
+            LyricsDisplaySettings.setMediaControlsEnabled(true)
+            looper.idle()
+            later()
+            assertTrue(unadjusted.sameAs(panel()))
+            assertEquals(0L, CarLyricOffsets(host).read(paused))
+            assertEquals(-100L, CarLyricOffsets(host).read(other))
+            select(other)
+            reveal()
+            earlier()
+        } finally {
+            callback.onSurfaceDestroyed(container)
+            MediaState.set(null)
+            LyricsDisplaySettings.reset()
+            surface.release()
+            texture.release()
+            image.recycle()
         }
     }
 

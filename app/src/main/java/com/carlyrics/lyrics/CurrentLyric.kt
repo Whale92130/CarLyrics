@@ -22,7 +22,11 @@ data class CurrentLyricSnapshot(
  */
 object CurrentLyric {
 
-    fun textFor(track: TrackInfo?, nowElapsedMillis: Long): String {
+    fun textFor(track: TrackInfo?, nowElapsedMillis: Long, offsetMs: Long = 0L): String {
+        val lyrics = track?.lyrics
+        if (lyrics is LyricsState.Found && lyrics.lines.isNotEmpty()) {
+            return lyrics.lines[currentIndex(track, lyrics, nowElapsedMillis, offsetMs)].text
+        }
         return snapshotFor(track, nowElapsedMillis).currentLine
     }
 
@@ -95,9 +99,11 @@ object CurrentLyric {
     private fun currentIndex(
         track: TrackInfo,
         lyrics: LyricsState.Found,
-        nowElapsedMillis: Long
+        nowElapsedMillis: Long,
+        offsetMs: Long = 0L
     ): Int {
-        val position = track.estimatedPositionMillis(nowElapsedMillis) ?: return 0
+        val playback = track.estimatedPositionMillis(nowElapsedMillis) ?: return 0
+        val position = (playback + offsetMs).coerceAtLeast(0L)
 
         if (lyrics.synced) {
             return lyrics.lines

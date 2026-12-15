@@ -91,23 +91,36 @@ internal class LyricFlow(assets: AssetManager, val score: SongScore) {
         return u * u * (3 - 2 * u)
     }
 
-    fun draw(canvas: Canvas, area: Rect, ms: Long) = with(canvas) {
+    // The wipe uses the whole screen. Only lyric layout reserves room for the player.
+    inline fun draw(
+        canvas: Canvas, area: Rect, ms: Long, lyricsArea: Rect = area,
+        drawPlayer: (onBrightDrop: Boolean) -> Unit = {}
+    ) {
+        if (area.isEmpty) return
+        val saved = canvas.save()
+        canvas.clipRect(area)
+        val time = ms.toInt()
+        if (spark == null) {
+            drawPanel(canvas, lyricsArea, time, null)
+            drawPlayer(false)
+        } else {
+            spark.draw(canvas, time, area) { drop ->
+                drawPanel(canvas, lyricsArea, time, drop)
+                drawPlayer(drop != null)
+            }
+        }
+        canvas.restoreToCount(saved)
+    }
+
+    private fun drawPanel(canvas: Canvas, area: Rect, time: Int, drop: Spark?) = with(canvas) {
         if (area.isEmpty) return@with
         val saved = save()
         clipRect(area)
         translate(area.exactCenterX(), area.exactCenterY())
         val unit = area.height() / SCENE_HEIGHT
         val width = area.width() / unit
-        val available = width * (1f - 2f * EDGE)
         scale(unit, unit)
-        val time = ms.toInt()
-        if (spark == null) {
-            drawSheet(time, width, available, null)
-        } else {
-            spark.draw(this, time, kotlin.math.hypot(width / 2, SCENE_HEIGHT / 2)) { drop ->
-                drawSheet(time, width, available, drop)
-            }
-        }
+        drawSheet(time, width, width * (1f - 2f * EDGE), drop)
         restoreToCount(saved)
     }
 

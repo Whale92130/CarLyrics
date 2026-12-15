@@ -19,7 +19,7 @@ Choose a palette from the recording’s artwork and related visual references. T
 `palette` object in `song.json` overrides any of the six named cue colors with opaque
 `#RRGGBB` values. ICE and SUN also color the two sides of the circular waveform.
 The waveform follows the bass and frequency bands only during vocal gaps of
-at least 15 seconds. Shorter pauses hold the last sung line. Older songs retain default
+at least 8 seconds. Shorter pauses hold the last sung line. Older songs retain default
 colors for unspecified roles. For example, a yellow and blue soundtrack can use
 
 ```json
@@ -28,6 +28,9 @@ colors for unspecified roles. For example, a yellow and blue soundtrack can use
 
 For a strong beat drop, the optional `spark` object defines a bright circular
 fill, a leading rim and a dark emphasis color for lyrics inside the circle.
+The circle fills the entire app surface, including the footer, button column
+and progress bar. The player switches to dark ink inside the moving circle.
+Android Auto retains its system insets.
 Each `windows_ms` pair runs from the bass impact to the musical release in
 milliseconds. Allow 460 ms for expansion and 640 ms for contraction. Leave
 out `spark` for ordinary songs. The first drop in *I Really Want to Stay at Your House* uses
@@ -52,7 +55,11 @@ Review the generated /tmp/my-song/song.json and fill in the lines array. Each li
 }
 ```
 
-The display uses the title and artist fields. Optional title_aliases and artist_aliases are arrays of alternate player credits. Matching ignores case, common punctuation, feature-credit abbreviations and trailing lossless labels. Duration must fall within two seconds of the recording unless min_duration_ms and max_duration_ms are supplied. Avoid aliases that mask a remix or live version.
+The display uses the title and artist fields. Short opening cards keep their
+original dimensions through a 210 ms fade. Allow the card to disappear
+before reserving space for the footer and bringing in the first line.
+
+Optional title_aliases and artist_aliases are arrays of alternate player credits. Matching ignores case, common punctuation, feature-credit abbreviations and trailing lossless labels. Duration must fall within two seconds of the recording unless min_duration_ms and max_duration_ms are supplied. Avoid aliases that mask a remix or live version.
 
 ```sh
 python3 "$skill/check_score.py" /tmp/my-song/song.json --install
@@ -67,5 +74,15 @@ Omit --install for validation alone. Use --replace only when intentionally updat
 Each folder in [animations](app/src/main/assets/animations) holds track.json, lines.json and one .levels file. The catalog reads the metadata first and loads the selected score and spectrum on demand. Additions need a new app build. Neither Kotlin edits nor a server are required for another song.
 
 On the phone, open **Animated lyrics** and select a song. The demo plays silently and supports seeking. **Follow music player** switches to the current matched track. On the car screen, **Menu → Animated lyrics** enables automatic selection. Missing timing, ambiguous matches, missing assets or unsupported recordings fall back to standard lyrics. Use the car display only while parked. The display has no continuous parking check.
+
+While parked, tap near the bottom-right corner to reveal timing controls.
+The first tap only opens them. They hide after five seconds of inactivity
+or when you tap away. Playback controls have a separate menu toggle. Tap **+0.1** if the lyrics are late
+or **−0.1** if they are early. Each tap moves the lyrics by a tenth of a
+second. The value between the buttons shows the saved adjustment. Return it
+to **0.0s** to clear it. The phone remembers up to 30 seconds in either
+direction per title, artist and rounded track duration. The correction
+applies to standard and animated car lyrics even when the controls are
+hidden. Playback, progress and back-seat timing stay independent.
 
 See [Titanium](TITANIUM.md) for the original recording and layout. For inspection, set FLOW_FRAMES to an existing directory before running the tests with --rerun. SongRenderTest samples each song and can filter to one FLOW_SONG ID. The export uses the same car surface callback on a simulated host. It does not measure real projection latency.

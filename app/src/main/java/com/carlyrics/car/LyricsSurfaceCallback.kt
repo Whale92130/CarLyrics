@@ -1,5 +1,6 @@
 package com.carlyrics.car
 
+import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -31,7 +32,7 @@ import kotlin.math.sqrt
  * The text is dynamically sized so the current lyric stays within two lines
  * without being clipped by the surface edges.
  */
-class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceCallback {
+class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
 
     private var surfaceContainer: SurfaceContainer? = null
     private var visibleArea: Rect? = null
@@ -45,10 +46,37 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
     private var dismissedGetMarriedTrackKey: String? = null
     private val transportButtons = mutableListOf<TransportButton>()
 
-    private val catalog by lazy { AnimationCatalog(assets) }
+    private val catalog by lazy { AnimationCatalog(context.assets) }
+    private val offsets = CarLyricOffsets(context)
+    private var displayedTrack: TrackInfo? = null
+    private var offsetMs = 0L
+        set(value) {
+            field = value
+            val sign = if (value < 0) "−" else if (value > 0) "+" else ""
+            val tenths = kotlin.math.abs(value) / CarLyricOffsets.STEP_MS
+            offsetLabel = "$sign${tenths / 10}.${tenths % 10}s"
+        }
+    private var offsetLabel = "0.0s"
+    private val timingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        isFakeBoldText = true
+    }
     private var drawingAnimation = false
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val timingZone = RectF()
+    private var timingVisible = false
+    private val hideTiming = Runnable {
+        timingVisible = false
+        render()
+    }
+
+    private fun showTiming() {
+        timingVisible = true
+        mainHandler.removeCallbacks(hideTiming)
+        mainHandler.postDelayed(hideTiming, 5000L)
+    }
+
     private val ticker = object : Runnable {
         override fun run() {
             render()
@@ -96,6 +124,10 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
         LyricsDisplaySettings.stopObserving(settingsListener)
         mainHandler.removeCallbacks(ticker)
         drawingAnimation = false
+        mainHandler.removeCallbacks(hideTiming)
+        timingVisible = false
+        timingZone.setEmpty()
+        displayedTrack = null
         this.surfaceContainer = null
         this.visibleArea = null
         this.stableArea = null
@@ -106,6 +138,19 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
     }
 
     override fun onClick(x: Float, y: Float) {
+        if (!timingVisible && timingZone.contains(x, y)) {
+            showTiming()
+            render()
+            return
+        }
+        if (timingVisible && !timingZone.contains(x, y)) {
+            timingVisible = false
+            mainHandler.removeCallbacks(hideTiming)
+            if (transportButtons.none { it.bounds.contains(x, y) }) {
+                render()
+                return
+            }
+        }
         if (getMarriedButtonBounds?.contains(x, y) == true) {
             dismissedGetMarriedTrackKey = MediaState.current?.lookupKey
             getMarriedButtonBounds = null
@@ -123,6 +168,14 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
                 TransportAction.Previous -> MediaControls.skipToPrevious()
                 TransportAction.PlayPause -> MediaControls.togglePlayPause()
                 TransportAction.Next -> MediaControls.skipToNext()
+                TransportAction.Earlier, TransportAction.Later -> {
+                    val track = MediaState.current ?: return
+                    if (track.lookupKey != displayedTrack?.lookupKey) return
+                    showTiming()
+                    val step = CarLyricOffsets.STEP_MS
+                    offsetMs = offsets.adjust(track, if (action == TransportAction.Earlier) step else -step)
+                    resetLyricTransition()
+                }
             }
             render()
             return
@@ -151,34 +204,53 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
         val saved = canvas.save()
         try {
             val track = MediaState.current
+            if (track !== displayedTrack) {
+                if (track?.lookupKey != displayedTrack?.lookupKey) {
+                    timingVisible = false
+                    mainHandler.removeCallbacks(hideTiming)
+                }
+                displayedTrack = track
+                offsetMs = track?.let(offsets::read) ?: 0L
+            }
             val area = drawableArea(canvas, container)
+            timingZone.setEmpty()
+            if (track != null) {
+                val size = timingSize(area)
+                timingZone.set(area.right - 3.5f * size - 16f, area.bottom - size - 24f,
+                    area.right.toFloat(), area.bottom.toFloat())
+            }
             val flow = if (LyricsDisplaySettings.animatedLyricsEnabled) {
                 catalog.rendererFor(catalog.match(track))
             } else null
-            val position = flow?.score?.song?.positionFor(track, SystemClock.elapsedRealtime())
+            // Shift lyrics after matching the recording. Keep real media time for progress.
+            val song = flow?.score?.song
+            val position = song?.positionFor(track, SystemClock.elapsedRealtime())?.let {
+                (it + offsetMs).coerceIn(0L, song.duration - 1L)
+            }
             drawingAnimation = position != null
-            configurePaints()
             canvas.drawColor(if (drawingAnimation) LyricFlow.PAPER else backgroundColor())
             // Keep the progress shadow and other content out of the host's reserved area.
             canvas.clipRect(area)
-            if (flow != null && position != null) {
+            if (flow != null && position != null && track != null) {
                 resetLyricTransition()
                 lyricTapBounds = null
                 getMarriedButtonBounds = null
                 dismissedGetMarriedTrackKey = null
                 val lyricsArea = Rect(area)
                 if (shouldShowTransportControls()) {
-                    lyricsArea.left += transportControlsReservedWidth(area).roundToInt()
+                    lyricsArea.right -= transportControlsReservedWidth(area).roundToInt()
                 }
-                // The credits have no footer. Ease its space back in before the first vocal.
-                val first = flow.score.lines.first().start
-                val last = flow.score.lines.last().end
-                val outside = maxOf(first - position, position - last)
-                val fraction = (outside / 550f).coerceIn(0f, 1f)
-                val reserve = 1f - fraction * fraction * (3f - 2f * fraction)
+                val reserve = flow.breaks.footerReserve(position)
                 lyricsArea.bottom -= (FOOTER_BOTTOM_MARGIN + footerTextSize(area) * 1.3f * reserve).roundToInt()
-                if (!lyricsArea.isEmpty) flow.draw(canvas, lyricsArea, position)
-            } else if (shouldShowGetMarriedButton(track)) {
+                val showFooter = flow.score.showFooter(position)
+                flow.draw(canvas, area, position, lyricsArea) { onBrightDrop ->
+                    configurePaints(onBrightDrop)
+                    drawPlayer(canvas, area, track, showFooter)
+                }
+                return
+            }
+            configurePaints()
+            if (shouldShowGetMarriedButton(track)) {
                 drawGetMarriedButton(canvas, area, track)
             } else {
                 if (!SpecialTracks.isMarriedNextYear(track)) {
@@ -187,21 +259,8 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
                 getMarriedButtonBounds = null
                 drawCenteredLyrics(canvas, area, track)
             }
-            if (track != null) {
-                if (shouldShowTransportControls()) {
-                    drawTransportControls(canvas, area)
-                } else {
-                    transportButtons.clear()
-                }
-                // The opening and closing cards already show the title and artist.
-                if (flow == null || position == null || flow.score.showFooter(position)) {
-                    drawSongFooter(canvas, area, track)
-                }
-                drawProgressBar(canvas, area, track)
-            } else {
-                transportButtons.clear()
-            }
-            if (!drawingAnimation) Log.d(
+            if (track != null) drawPlayer(canvas, area, track, true) else transportButtons.clear()
+            Log.d(
                 TAG,
                 "render canvas=${canvas.width}x${canvas.height} area=$area track=$track"
             )
@@ -233,6 +292,16 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
         }
 
         return base
+    }
+
+    private fun drawPlayer(canvas: Canvas, area: Rect, track: TrackInfo, showFooter: Boolean) {
+        transportButtons.clear()
+        if (shouldShowTransportControls() || timingVisible) drawTransportControls(canvas, area)
+        if (showFooter) {
+            val footer = if (timingVisible) Rect(area).apply { right = timingZone.left.toInt() } else area
+            drawSongFooter(canvas, footer, track)
+        }
+        drawProgressBar(canvas, area, track)
     }
 
     private fun drawSongFooter(canvas: Canvas, area: Rect, track: TrackInfo) {
@@ -293,12 +362,20 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
     }
 
     private fun drawTransportControls(canvas: Canvas, area: Rect) {
-        val buttons = transportButtonLayout(area)
-        transportButtons.clear()
-        transportButtons.addAll(buttons)
-
-        configureTransportPaints()
-        for (button in buttons) {
+        if (shouldShowTransportControls()) transportButtons.addAll(transportButtonLayout(area))
+        if (timingVisible) {
+            val size = timingSize(area)
+            val right = area.right - CONTROL_MARGIN
+            val bottom = area.bottom - 16f
+            fun slot(index: Int): RectF {
+                val edge = right - index * size * 1.25f
+                return RectF(edge - size, bottom - size, edge, bottom)
+            }
+            transportButtons.add(TransportButton(TransportAction.Later, slot(2)))
+            transportButtons.add(TransportButton(TransportAction.Earlier, slot(0)))
+            drawTimingText(canvas, slot(1), offsetLabel)
+        }
+        for (button in transportButtons) {
             val radius = button.bounds.width() * TRANSPORT_BUTTON_RADIUS_RATIO
             canvas.drawRoundRect(button.bounds, radius, radius, TRANSPORT_BUTTON_PAINT)
             canvas.drawRoundRect(button.bounds, radius, radius, TRANSPORT_BUTTON_STROKE_PAINT)
@@ -306,48 +383,45 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
                 TransportAction.Previous -> drawPreviousIcon(canvas, button.bounds)
                 TransportAction.PlayPause -> drawPlayPauseIcon(canvas, button.bounds)
                 TransportAction.Next -> drawNextIcon(canvas, button.bounds)
+                TransportAction.Earlier -> drawTimingText(canvas, button.bounds, "+0.1")
+                TransportAction.Later -> drawTimingText(canvas, button.bounds, "−0.1")
             }
         }
     }
 
+    private fun timingSize(area: Rect): Float =
+        (area.height() * .13f).coerceIn(48f, 76f).coerceAtMost(area.width() * .15f)
+
+    private fun drawTimingText(canvas: Canvas, bounds: RectF, label: String) {
+        timingPaint.color = TRANSPORT_ICON_FILL_PAINT.color
+        timingPaint.textSize = bounds.width() * .34f
+        val width = timingPaint.measureText(label)
+        if (width > bounds.width() * .94f) timingPaint.textSize *= bounds.width() * .94f / width
+        val baseline = bounds.centerY() - (timingPaint.ascent() + timingPaint.descent()) / 2
+        canvas.drawText(label, bounds.centerX(), baseline, timingPaint)
+    }
+
     private fun transportButtonLayout(area: Rect): List<TransportButton> {
         val size = transportButtonSize(area)
-        val gap = size * TRANSPORT_BUTTON_GAP_RATIO
-        val left = area.left + (area.width() * TRANSPORT_COLUMN_LEFT_RATIO)
-            .coerceIn(MIN_TRANSPORT_COLUMN_LEFT, MAX_TRANSPORT_COLUMN_LEFT)
-        val top = area.exactCenterY() - (size * 3f + gap * 2f) / 2f
-
+        val pitch = size * (1f + TRANSPORT_BUTTON_GAP_RATIO)
+        val right = area.right - CONTROL_MARGIN - size
+        fun button(action: TransportAction, x: Float, row: Int): TransportButton {
+            val y = area.exactCenterY() + row * pitch - size / 2
+            return TransportButton(action, RectF(x, y, x + size, y + size))
+        }
         return listOf(
-            TransportButton(
-                TransportAction.Previous,
-                RectF(left, top, left + size, top + size)
-            ),
-            TransportButton(
-                TransportAction.PlayPause,
-                RectF(left, top + size + gap, left + size, top + size * 2f + gap)
-            ),
-            TransportButton(
-                TransportAction.Next,
-                RectF(left, top + size * 2f + gap * 2f, left + size, top + size * 3f + gap * 2f)
-            )
+            button(TransportAction.Previous, right, -1),
+            button(TransportAction.PlayPause, right, 0),
+            button(TransportAction.Next, right, 1)
         )
     }
 
-    private fun transportButtonSize(area: Rect): Float {
-        if (drawingAnimation) {
-            return (area.height() * .155f).coerceAtLeast(48f)
-                .coerceAtMost(minOf(area.height() * .21f, area.width() * .12f))
-        }
-        return (area.height() * TRANSPORT_BUTTON_HEIGHT_RATIO)
-            .coerceIn(MIN_TRANSPORT_BUTTON_SIZE, MAX_TRANSPORT_BUTTON_SIZE)
-    }
+    private fun transportButtonSize(area: Rect): Float =
+        (area.height() * .155f).coerceAtLeast(48f)
+            .coerceAtMost(minOf(area.height() * .21f, area.width() * .12f))
 
-    private fun transportControlsReservedWidth(area: Rect): Float {
-        val size = transportButtonSize(area)
-        val left = (area.width() * TRANSPORT_COLUMN_LEFT_RATIO)
-            .coerceIn(MIN_TRANSPORT_COLUMN_LEFT, MAX_TRANSPORT_COLUMN_LEFT)
-        return left + size + if (drawingAnimation) 8f else TRANSPORT_TEXT_CLEARANCE
-    }
+    private fun transportControlsReservedWidth(area: Rect): Float =
+        CONTROL_MARGIN + transportButtonSize(area) + if (drawingAnimation) 8f else TRANSPORT_TEXT_CLEARANCE
 
     private fun drawPreviousIcon(canvas: Canvas, bounds: RectF) {
         val cx = bounds.centerX()
@@ -444,7 +518,7 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
         lyricTapBounds = null
         getMarriedButtonBounds = null
         val now = SystemClock.elapsedRealtime()
-        val targetText = CurrentLyric.textFor(track, now)
+        val targetText = CurrentLyric.textFor(track, now, offsetMs)
         updateLyricTransition(track?.lookupKey, targetText, now)
 
         val previousText = previousLyricText
@@ -601,8 +675,8 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
             .roundToInt()
         textArea.inset(horizontalMargin, verticalMargin)
         if (track != null && shouldShowTransportControls()) {
-            val controlSafeLeft = area.left + transportControlsReservedWidth(area).roundToInt()
-            textArea.left = max(textArea.left, controlSafeLeft)
+            val clearance = transportControlsReservedWidth(area).roundToInt()
+            textArea.right = minOf(textArea.right, area.right - clearance)
         }
         return textArea
     }
@@ -795,8 +869,10 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
     private fun backgroundColor(): Int =
         if (LyricsDisplaySettings.lightMode) LIGHT_BACKGROUND_COLOR else DARK_BACKGROUND_COLOR
 
-    private fun configurePaints() {
-        if (!drawingAnimation && LyricsDisplaySettings.lightMode) {
+    private fun configurePaints(onBrightDrop: Boolean = false) {
+        val darkInk = onBrightDrop || (!drawingAnimation && LyricsDisplaySettings.lightMode)
+        configureTransportPaints(darkInk, onBrightDrop)
+        if (darkInk) {
             TITLE_PAINT.apply {
                 color = Color.BLACK
                 shader = null
@@ -812,7 +888,7 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
                 clearShadowLayer()
             }
             PROGRESS_TRACK_PAINT.apply {
-                color = LIGHT_PROGRESS_TRACK_COLOR
+                color = if (onBrightDrop) DROP_PROGRESS_TRACK_COLOR else LIGHT_PROGRESS_TRACK_COLOR
                 clearShadowLayer()
             }
             PROGRESS_FILL_PAINT.apply {
@@ -845,9 +921,9 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
         }
     }
 
-    private fun configureTransportPaints() {
-        if (!drawingAnimation && LyricsDisplaySettings.lightMode) {
-            TRANSPORT_BUTTON_PAINT.color = LIGHT_TRANSPORT_BUTTON_COLOR
+    private fun configureTransportPaints(darkInk: Boolean, onBrightDrop: Boolean) {
+        if (darkInk) {
+            TRANSPORT_BUTTON_PAINT.color = if (onBrightDrop) Color.TRANSPARENT else LIGHT_TRANSPORT_BUTTON_COLOR
             TRANSPORT_BUTTON_STROKE_PAINT.color = LIGHT_TRANSPORT_STROKE_COLOR
             TRANSPORT_ICON_FILL_PAINT.color = Color.BLACK
             TRANSPORT_ICON_STROKE_PAINT.color = Color.BLACK
@@ -959,16 +1035,12 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
         private const val PROGRESS_BOTTOM_MARGIN = 7f
         private const val PROGRESS_TRACK_STROKE = 5f
         private const val PROGRESS_FILL_STROKE = 5f
-        private const val TRANSPORT_BUTTON_HEIGHT_RATIO = 0.105f
-        private const val MIN_TRANSPORT_BUTTON_SIZE = 42f
-        private const val MAX_TRANSPORT_BUTTON_SIZE = 66f
+        private const val CONTROL_MARGIN = 8f
         private const val TRANSPORT_BUTTON_GAP_RATIO = 0.24f
         private const val TRANSPORT_BUTTON_RADIUS_RATIO = 0.24f
-        private const val TRANSPORT_COLUMN_LEFT_RATIO = 0f
-        private const val MIN_TRANSPORT_COLUMN_LEFT = 8f
-        private const val MAX_TRANSPORT_COLUMN_LEFT = 14f
         private const val TRANSPORT_TEXT_CLEARANCE = 24f
         private const val DARK_PROGRESS_TRACK_COLOR = 0xFF333333.toInt()
+        private const val DROP_PROGRESS_TRACK_COLOR = 0x48000000
         private const val LIGHT_PROGRESS_TRACK_COLOR = 0xFFE0E0E0.toInt()
         private const val DARK_TRANSPORT_BUTTON_COLOR = 0xAA000000.toInt()
         private const val DARK_TRANSPORT_STROKE_COLOR = 0x88FFFFFF.toInt()
@@ -1091,6 +1163,8 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
     )
 
     private enum class TransportAction {
+        Earlier,
+        Later,
         Previous,
         PlayPause,
         Next

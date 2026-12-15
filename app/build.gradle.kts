@@ -16,8 +16,8 @@ android {
         applicationId = "com.carlyrics"
         minSdk = 24
         targetSdk = 36
-        versionCode = 12
-        versionName = "4.0 test"
+        versionCode = 14
+        versionName = "4.2 test"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

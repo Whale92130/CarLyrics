@@ -39,7 +39,7 @@ the media control layout. It leaves the animation switch unchanged.
 
 The animation measures the visible area Android Auto assigns to CarLyrics.
 It leaves the system bars and host insets alone. The lyrics use the width
-beside the optional media buttons. The opening and closing credits can also
+beside the optional playback buttons on the right. Tap the bottom-right corner to adjust timing. The opening and closing credits can also
 use the space normally occupied by the footer.
 
 For a G30 5 Series with iDrive 6, the [display profiles](https://github.com/herrbimmer/IDEmu/blob/b6bb8087b423184a814d82c1344d4a5c8d931310/idemu/catalog.py#L49-L54)
@@ -65,9 +65,10 @@ Each word is drawn as a whole. A soft edge advances through the text using
 the font's measured glyph widths. The red and white *Nothing But the Beat* palette uses crimson for the title,
 coral for intensity and silver for quieter phrases.
 At 1:16.769, 2:32.959 and 3:33.912, a silver rim leads a coral circle
-across the lyric area. The text and waveform switch to dark ink inside the
-circle, then return to their usual colors as it contracts. Only the first
-drop has a long enough vocal gap for the waveform.
+across the full app surface. Lyrics, waveform, player controls, title,
+artist and progress switch to dark ink inside the circle and return to
+their usual colors as it contracts. The first and third drops have long
+enough vocal gaps for the waveform.
 
 The layout uses [Manrope ExtraBold](app/src/main/assets/fonts/Manrope-OFL.txt) under
 the SIL Open Font License.
@@ -89,11 +90,11 @@ frame immediately. The renderer doesn't need a microphone or live analysis.
 
 ## Instrumentals
 
-The phone and car show the circular waveform only in vocal gaps of at least 15 seconds.
+The phone and car show the circular waveform only in vocal gaps of at least 8 seconds.
 Bass pulses expand the ring and the remaining frequencies shape its contours.
 Shorter pauses hold the last sung line until it scrolls into
-the next one. In this recording, the opening, the break at 1:16.769 and
-the outro qualify. The title and artist still appear during the opening.
+the next one. In this recording, the opening, the breaks at 1:16.769 and
+3:33.912, and the outro qualify. The title and artist still appear during the opening.
 
 Before vocals resume after a long gap, the center of the spectrum counts
 down **3 → 2 → 1**. Each number gets one second of playback time, ending

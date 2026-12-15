@@ -4,7 +4,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import org.json.JSONObject
+import kotlin.math.hypot
 
 /** Opt-in, hand-timed drops. Windows end on the release, after the disc has closed. */
 internal class Spark(json: JSONObject, palette: Map<String, Int>, duration: Long) {
@@ -28,35 +30,44 @@ internal class Spark(json: JSONObject, palette: Map<String, Int>, duration: Long
     }
 }
 
-/** The regular and recolored sheets share a clock and are clipped to the same lyric panel. */
+/** One circular wipe covers the whole app viewport, including playback controls. */
 internal class SparkEffect(val colors: Spark) {
     private val circle = Path()
 
-    inline fun draw(canvas: Canvas, time: Int, extent: Float, sheet: (Spark?) -> Unit) {
+    inline fun draw(canvas: Canvas, time: Int, area: Rect, layer: (Spark?) -> Unit) {
         val window = colors.windows.firstOrNull { time in it }
         if (window == null) {
-            sheet(null)
+            layer(null)
             return
         }
         val age = time - window.first
         val attack = (1f - age / 460f).coerceAtLeast(0f)
         val release = (1f - (window.last - time + 1) / 640f).coerceAtLeast(0f)
         val fraction = 1f - attack * attack - release * release
+        if (fraction >= 1f) {
+            canvas.drawColor(colors.fill)
+            layer(colors)
+            return
+        }
+        val extent = hypot(area.width() / 2f, area.height() / 2f)
         val radius = extent * fraction
-        if (fraction < 1f) {
-            if (age < 380) canvas.launch(age, extent, radius)
-            sheet(null)
+        if (age in 1 until 380) {
+            val origin = canvas.save()
+            canvas.translate(area.exactCenterX(), area.exactCenterY())
+            val unit = area.height() / 510f
+            canvas.scale(unit, unit)
+            canvas.launch(age, extent / unit, radius / unit)
+            canvas.restoreToCount(origin)
         }
+        layer(null)
         if (fraction <= 0f) return
-        val layer = canvas.save()
-        if (fraction < 1f) {
-            circle.rewind()
-            circle.addCircle(0f, 0f, radius, Path.Direction.CW)
-            canvas.clipPath(circle)
-        }
+        val saved = canvas.save()
+        circle.rewind()
+        circle.addCircle(area.exactCenterX(), area.exactCenterY(), radius, Path.Direction.CW)
+        canvas.clipPath(circle)
         canvas.drawColor(colors.fill)
-        sheet(colors)
-        canvas.restoreToCount(layer)
+        layer(colors)
+        canvas.restoreToCount(saved)
     }
 
     private fun ease(value: Float): Float {

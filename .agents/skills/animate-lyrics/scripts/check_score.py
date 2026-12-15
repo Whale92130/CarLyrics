@@ -6,6 +6,8 @@ import re
 import shutil
 import tempfile
 
+MIN_GAP_MS = 8_000
+
 
 def require(ok, message):
     if not ok:
@@ -71,7 +73,7 @@ def check(path):
                     label + " overlaps another cue or has invalid bounds")
             require(word.get("color", "WHITE") in roles,
                     label + " has an unknown color")
-            if start - previous >= 15000:
+            if start - previous >= MIN_GAP_MS:
                 require(j == 1, label + " needs a new line after the break")
                 gaps.append((previous, start, start - 3000))
             last_letter = last_time = 0
@@ -87,7 +89,7 @@ def check(path):
             a, b = line["pan"]
             require(type(a) is int and type(b) is int and words[0]["start"] <= a < b <= previous,
                     f"Line {i} has invalid pan bounds")
-    if length - previous >= 15000:
+    if length - previous >= MIN_GAP_MS:
         gaps.append((previous, length, None))
     return {"lines": len(score["lines"]), "words": count,
             "gaps_ms_start_end_countdown": gaps}
