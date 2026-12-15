@@ -33,6 +33,23 @@ animation always uses the bundled score. **Recenter / Resync Lyrics** reads
 the player's position again and resets light mode, cluster instructions and
 the media control layout. It leaves the animation switch unchanged.
 
+## Wide displays
+
+The animation measures the visible area Android Auto assigns to CarLyrics.
+It leaves the system bars and host insets alone. The lyrics use the width
+beside the optional media buttons. The opening and closing credits can also
+use the space normally occupied by the footer.
+
+For a G30 5 Series with iDrive 6, the [display profiles](https://github.com/herrbimmer/IDEmu/blob/b6bb8087b423184a814d82c1344d4a5c8d931310/idemu/catalog.py#L49-L54)
+include 1440 × 540 and 1280 × 480 (both 8:3). A projection adapter may
+provide a smaller area. The same layout works from the supplied dimensions
+without assuming a particular vehicle or scaling the letters sideways.
+
+The edge fade occupies only the outer 3% on each side. The renderer uses
+the bundled font and each word's timing to limit travel so the word being
+sung stays visible from onset through release. Surrounding lines fit as
+complete phrases. The equalizer spans about 95% of its available width.
+
 ## Scrolling and color
 
 The active line sits between a dim previous line and a preview of the next
@@ -87,8 +104,8 @@ python3 tools/titanium_levels.py "/path/to/Titanium (feat. Sia).mp3"
 
 Run `bash gradlew testDebugUnitTest assembleDebug` with SDK 36.1.
 Set `FLOW_FRAMES` to an existing writable folder when running the tests
-to save PNGs of the phone preview and simulated 1440 × 540, 1280 × 480
-and inset 1248 × 444 car layouts. Use `--rerun-tasks` if already up to date.
+to save PNGs of the phone preview and simulated 800 × 360, 1440 × 540, 1280 × 480
+and inset 1248 × 444 and 1840 × 640 car layouts. Use `--rerun-tasks` if already up to date.
 To export a silent 1024 × 576 video, install FFmpeg with libx264, choose a
 new output file and run the following on Linux.
 

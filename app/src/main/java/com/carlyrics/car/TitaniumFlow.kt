@@ -21,7 +21,9 @@ internal class TitaniumFlow(assets: AssetManager) {
         const val END = 245_134L
         const val PAPER = 0xff080911.toInt()
         private const val UNSUNG = 0xffb8c3dd.toInt()
-        private const val PITCH = 151f
+        private const val SCENE_HEIGHT = 510f
+        private const val PITCH = 163f
+        private const val EDGE = .03f
         private const val LEAD = 530
         private const val TURN = 760
 
@@ -49,16 +51,19 @@ internal class TitaniumFlow(assets: AssetManager) {
         textSize = 90f
     }
     private val breaks = TitaniumBreaks(assets, ink.typeface)
-    private val mask = Paint()
-    private val edge = LinearGradient(-500f, 0f, -402f, 0f, PAPER, PAPER and 0xffffff, Shader.TileMode.CLAMP)
+    // Draw in fractions of the viewport. Only the outer 3% feathers to the background.
+    private val mask = Paint().apply {
+        shader = LinearGradient(-.5f, 0f, -.5f + EDGE, 0f, PAPER, PAPER and 0xffffff, Shader.TileMode.CLAMP)
+    }
     private val shift = Matrix()
     private val brushes = mutableMapOf<Int, LinearGradient>()
 
     private data class Token(val word: Word, val left: Float, val stops: FloatArray)
     private data class Row(
-        val line: Line, val tokens: List<Token>, val width: Float, val scale: Float,
-        val previewEnd: Float, val historyStart: Float
+        val line: Line, val tokens: List<Token>, val width: Float, val baseline: Float,
+        val pan: IntRange?, val minWindow: Float
     )
+
     private val rows = TitaniumScore.lines.map { line ->
         var x = 0f
         val space = ink.measureText(" ")
@@ -72,12 +77,30 @@ internal class TitaniumFlow(assets: AssetManager) {
             token
         }
         val width = x - space
-        // The font size stays fixed throughout each line, including while it scrolls.
-        val scale = if (line.pan == null) min(1.07f, 855f / width) else 1.09f
-        // Fit complete words above and below the active line, even for a long pan.
-        val preview = tokens.last { (it.left + it.stops.last()) * scale <= 860f }
-        val history = tokens.first { (width - it.left) * scale <= 860f }
-        Row(line, tokens, width * scale, scale, preview.left + preview.stops.last(), history.left)
+        val label = line.words.joinToString(" ") { it.text }
+        val bounds = Rect()
+        ink.getTextBounds(label, 0, label.length, bounds)
+        val pan = line.pan?.let {
+            maxOf(it.first, line.words.first().end)..minOf(it.last, line.words.last().start)
+        }?.takeIf { it.last > it.first }
+        Row(line, tokens, width, -bounds.exactCenterY(), pan, minWindow(tokens, width, pan))
+    }
+
+    // A single smooth pan must keep every sung word inside the clear part of the screen.
+    // At each onset the right edge must fit, and at each release the left edge must fit.
+    private fun minWindow(tokens: List<Token>, width: Float, pan: IntRange?): Float {
+        if (pan == null) return width
+        val duration = pan.last - pan.first
+        var travel = width
+        for (token in tokens) {
+            val onset = ease(token.word.start, pan.first, duration)
+            val release = ease(token.word.end, pan.first, duration)
+            val right = token.left + token.stops.last()
+            if (onset < 1f) travel = min(travel, (width - right) / (1f - onset))
+            if (release > 0f) travel = min(travel, token.left / release)
+        }
+        // Show at least eight ems of context at the largest scrolling size.
+        return maxOf(ink.textSize * 8.2f, width - travel.coerceAtLeast(0f))
     }
 
     private fun ease(time: Int, start: Int, duration: Int): Float {
@@ -86,10 +109,13 @@ internal class TitaniumFlow(assets: AssetManager) {
     }
 
     fun draw(canvas: Canvas, area: Rect, ms: Long) = with(canvas) {
+        if (area.isEmpty) return@with
         val saved = save()
         clipRect(area)
         translate(area.exactCenterX(), area.exactCenterY())
-        val unit = min(area.width() / 1000f, area.height() / 510f)
+        val unit = area.height() / SCENE_HEIGHT
+        val width = area.width() / unit
+        val available = width * (1f - 2f * EDGE)
         scale(unit, unit)
         val time = ms.toInt()
         val next = rows.indexOfLast { it.line.start <= time + LEAD }.coerceAtLeast(0)
@@ -107,54 +133,52 @@ internal class TitaniumFlow(assets: AssetManager) {
             if (index > next && beginsSection(index)) continue
             if (index < next && (standalone || beginsSection(index + 1))) continue
             val distance = index - center
-            if (abs(distance) >= 1.42f) continue
+            if (abs(distance) >= 1.25f) continue
             val line = rows[index].line
             val approach = ease(time, line.start - 5100, 1300)
             // Keep the sung line in place through a short pause, then let it scroll away.
             val releaseAt = maxOf(line.end + 3750, TitaniumBreaks.afterLine[index].end)
             val release = 1 - ease(time, releaseAt, 1350)
             val opacity = approach * release * section
-            if (opacity > 0) drawRow(rows[index], distance, time, opacity)
+            if (opacity > 0) drawRow(rows[index], distance, time, opacity, available)
         }
         restoreToCount(sheet)
-        // Feather only the margins, so a long line never hits a hard crop.
-        mask.shader = edge
-        drawRect(-2000f, -500f, -402f, 500f, mask)
+        val edges = save()
+        scale(width, 1f)
+        drawRect(-.5f, -255f, -.5f + EDGE, 255f, mask)
         scale(-1f, 1f)
-        drawRect(-2000f, -500f, -402f, 500f, mask)
-        scale(-1f, 1f)
-        breaks.draw(this, time)
+        drawRect(-.5f, -255f, -.5f + EDGE, 255f, mask)
+        restoreToCount(edges)
+        breaks.draw(this, time, width)
         restoreToCount(saved)
     }
 
     private fun beginsSection(index: Int) =
         index == 0 || TitaniumBreaks.afterLine[index - 1].hasSpectrum
 
-    private fun Canvas.drawRow(row: Row, distance: Float, time: Int, opacity: Float) {
-        val focus = (1f - abs(distance)).coerceAtLeast(0f)
-        val visible = opacity * ((1.42f - abs(distance)) / .42f).coerceIn(0f, 1f)
-        val base = visible * (.255f + .345f * focus)
-        val sung = visible * (.22f + .78f * focus)
-        val pan = row.line.pan
-        val x = if (pan == null) -row.width / 2 else {
-            val travel = (row.width - 758f).coerceAtLeast(0f)
-            val active = -row.width / 2 + travel * (.5f - ease(time, pan.first, pan.last - pan.first))
-            val rest = if (distance > 0) -row.previewEnd * row.scale / 2
-                else -(row.width + row.historyStart * row.scale) / 2
-            active * focus + rest * (1 - focus)
-        }
+    private fun Canvas.drawRow(row: Row, distance: Float, time: Int, opacity: Float, available: Float) {
+        val focus = (1f - abs(distance)).coerceIn(0f, 1f)
+        val visible = opacity * ((1.25f - abs(distance)) / .25f).coerceIn(0f, 1f)
+        val base = visible * (.31f + .34f * focus)
+        val sung = visible * (.29f + .71f * focus)
+        // Fit the whole preview and grow it into place as it becomes the active line.
+        // Glyphs scale uniformly. A line that already fits needs no horizontal travel.
+        val preview = min(1.16f, available / row.width)
+        val active = min(if (row.pan == null) 1.96f else 1.88f, available / row.minWindow)
+        val size = preview + (active - preview) * focus
+        val width = row.width * size
+        val pan = row.pan
+        val travel = (width - available).coerceAtLeast(0f)
+        val offset = if (pan == null) 0f else travel * (.5f - ease(time, pan.first, pan.last - pan.first))
         val layer = save()
-        translate(x, distance * PITCH + 29 * row.scale)
-        scale(row.scale, row.scale)
+        translate(offset - width / 2f, distance * PITCH + row.baseline * size)
+        scale(size, size)
         for (token in row.tokens) {
             val word = token.word
-            val partial = if (distance > 0) token.left >= row.previewEnd else token.left < row.historyStart
-            val opacityToken = if (partial) focus else 1f
-            if (opacityToken <= 0f) continue
             val cursor = word.cursor(time)
             if (cursor < word.text.length) {
                 ink.color = UNSUNG
-                ink.alpha = (255 * base * opacityToken).toInt()
+                ink.alpha = (255 * base).toInt()
                 drawText(word.text, token.left, 0f, ink)
             }
             if (cursor == 0f) continue
@@ -175,7 +199,7 @@ internal class TitaniumFlow(assets: AssetManager) {
             ink.color = word.color
             val age = time - word.end
             val rest = 1 - .22f * ease(age, if (word.glow) 500 else 120, 520) * focus
-            ink.alpha = (255 * sung * rest * opacityToken).toInt()
+            ink.alpha = (255 * sung * rest).toInt()
             if (word.glow && age in 1..1050) {
                 val strength = ease(age, 0, 145) * (1 - ease(age, 145, 905)) * sung
                 val color = (word.color and 0xffffff) or ((166 * strength).toInt() shl 24)

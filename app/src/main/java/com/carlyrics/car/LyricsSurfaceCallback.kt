@@ -169,7 +169,13 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
                 if (shouldShowTransportControls()) {
                     lyricsArea.left += transportControlsReservedWidth(area).roundToInt()
                 }
-                lyricsArea.bottom -= (FOOTER_BOTTOM_MARGIN + footerTextSize(area) * 1.3f).roundToInt()
+                // The credits have no footer. Ease its space back in before the first vocal.
+                val first = TitaniumScore.lines.first().start
+                val last = TitaniumScore.lines.last().end
+                val outside = maxOf(first - position, position - last)
+                val fraction = (outside / 550f).coerceIn(0f, 1f)
+                val reserve = 1f - fraction * fraction * (3f - 2f * fraction)
+                lyricsArea.bottom -= (FOOTER_BOTTOM_MARGIN + footerTextSize(area) * 1.3f * reserve).roundToInt()
                 if (!lyricsArea.isEmpty) flow.draw(canvas, lyricsArea, position)
             } else if (shouldShowGetMarriedButton(track)) {
                 drawGetMarriedButton(canvas, area, track)
@@ -258,7 +264,7 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
         (area.height().coerceAtLeast(1) *
             FOOTER_TEXT_SIZE_HEIGHT_RATIO *
             footerTextAspectScale(area) *
-            FOOTER_TEXT_SIZE_MULTIPLIER)
+            FOOTER_TEXT_SIZE_MULTIPLIER * (if (drawingAnimation) 1.10f else 1f))
             .coerceAtLeast(MIN_FOOTER_TEXT_SIZE)
 
     private fun footerTextAspectScale(area: Rect): Float {
@@ -275,8 +281,9 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
 
         val position = track.estimatedPositionMillis(SystemClock.elapsedRealtime()) ?: return
         val progress = (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-        val left = area.left + PROGRESS_HORIZONTAL_MARGIN
-        val right = area.right - PROGRESS_HORIZONTAL_MARGIN
+        val margin = if (drawingAnimation) area.width() * .025f else PROGRESS_HORIZONTAL_MARGIN
+        val left = area.left + margin
+        val right = area.right - margin
         if (right <= left) return
 
         val y = area.bottom - PROGRESS_BOTTOM_MARGIN
@@ -325,15 +332,20 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
         )
     }
 
-    private fun transportButtonSize(area: Rect): Float =
-        (area.height() * TRANSPORT_BUTTON_HEIGHT_RATIO)
+    private fun transportButtonSize(area: Rect): Float {
+        if (drawingAnimation) {
+            return (area.height() * .155f).coerceAtLeast(48f)
+                .coerceAtMost(minOf(area.height() * .21f, area.width() * .12f))
+        }
+        return (area.height() * TRANSPORT_BUTTON_HEIGHT_RATIO)
             .coerceIn(MIN_TRANSPORT_BUTTON_SIZE, MAX_TRANSPORT_BUTTON_SIZE)
+    }
 
     private fun transportControlsReservedWidth(area: Rect): Float {
         val size = transportButtonSize(area)
         val left = (area.width() * TRANSPORT_COLUMN_LEFT_RATIO)
             .coerceIn(MIN_TRANSPORT_COLUMN_LEFT, MAX_TRANSPORT_COLUMN_LEFT)
-        return left + size + TRANSPORT_TEXT_CLEARANCE
+        return left + size + if (drawingAnimation) 8f else TRANSPORT_TEXT_CLEARANCE
     }
 
     private fun drawPreviousIcon(canvas: Canvas, bounds: RectF) {

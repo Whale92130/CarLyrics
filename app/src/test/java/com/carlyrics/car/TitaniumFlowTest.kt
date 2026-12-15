@@ -142,6 +142,46 @@ class TitaniumFlowTest {
         assertEquals(69130L, refreshed.copy(isPlaying = true).estimatedPositionMillis(31_000L))
     }
 
+    @Test fun creditsAndScrollingFillTheAvailableWidthAfterResize() {
+        val app: Application = RuntimeEnvironment.getApplication()
+        val flow = TitaniumFlow(app.assets)
+        // Reuse the renderer to catch masks or measurements left over from a previous surface.
+        for ((w, h) in listOf(800 to 396, 1440 to 540, 1280 to 480, 1248 to 444, 1024 to 380)) {
+            val image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(image)
+            val pixels = IntArray(w * h)
+            fun frame(ms: Long) {
+                image.eraseColor(TitaniumFlow.PAPER)
+                flow.draw(canvas, Rect(0, 0, w, h), ms)
+                image.getPixels(pixels, 0, w, 0, 0, w, h)
+            }
+            fun span(from: Float, to: Float): Float {
+                var left = w
+                var right = -1
+                for (y in (h * from).toInt() until (h * to).toInt()) {
+                    for (x in 0 until w) {
+                        // Ignore the near-black last pixels of the feathered edge.
+                        if ((pixels[y * w + x] and 255) < 48) continue
+                        left = minOf(left, x)
+                        right = maxOf(right, x)
+                    }
+                }
+                return (right - left + 1).coerceAtLeast(0).toFloat() / w
+            }
+            frame(3000)
+            assertTrue("Title too small at $w", span(0f, .41f) > .64f)
+            assertTrue("Artist too small at $w", span(.42f, .62f) > .54f)
+            assertTrue("Intro spectrum too narrow at $w", span(.63f, 1f) > .91f)
+            frame(20500)
+            assertTrue("Pan clipped inside $w", span(.34f, .66f) > .84f)
+            frame(68130)
+            assertTrue("Chorus too small at $w", span(.34f, .66f) > .79f)
+            frame(78000)
+            assertTrue("Spectrum too narrow at $w", span(0f, 1f) > .91f)
+            image.recycle()
+        }
+    }
+
     @Test fun wideCarLayouts() {
         LyricsDisplaySettings.reset()
         LyricsDisplaySettings.setMeasuredSurfaceSize(1024, 576)
@@ -151,6 +191,8 @@ class TitaniumFlowTest {
         val callback = host.getCarService(TestAppManager::class.java).surfaceCallback as LyricsSurfaceCallback
         for ((width, height, area) in listOf(
             Triple(1440, 540, Rect(0, 0, 1440, 540)),
+            Triple(800, 360, Rect(0, 0, 800, 360)),
+            Triple(1920, 720, Rect(80, 0, 1920, 640)),
             Triple(1280, 480, Rect(0, 0, 1280, 480)),
             Triple(1440, 540, Rect(96, 24, 1344, 468))
         )) {
@@ -173,6 +215,7 @@ class TitaniumFlowTest {
                     shadowOf(Looper.getMainLooper()).idle()
                     bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
                     var content = 0
+                    var rightmost = 0
                     var controls = 0
                     var footer = 0
                     for (i in pixels.indices) {
@@ -184,10 +227,16 @@ class TitaniumFlowTest {
                             y > area.bottom - 15 -> Unit // progress
                             y > area.bottom - 70 -> footer++
                             x < area.left + 85 -> controls++
-                            else -> content++
+                            else -> {
+                                content++
+                                rightmost = maxOf(rightmost, x - area.left)
+                            }
                         }
                     }
                     assertTrue("Empty lyrics at $ms", content > 1000)
+                    if (ms == 20500L || ms == 78000L) {
+                        assertTrue("Right edge unused at $ms", rightmost > area.width() * .90f)
+                    }
                     assertTrue("Missing buttons at $ms", controls > 500)
                     if (ms == 68130L) assertTrue("Missing footer", footer > 500)
                     System.getenv("FLOW_FRAMES")?.let { directory ->
