@@ -35,7 +35,7 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".TitaniumPreviewActivity" android:exported="false" />
+        <activity android:name=".AnimationPreviewActivity" android:exported="false" />
 
         <service
             android:name=".car.LyricsCarAppService"

@@ -1,0 +1,20 @@
+{
+  "id": "titanium",
+  "title": "Titanium",
+  "artist": "David Guetta  ·  Sia",
+  "title_aliases": [
+    "Titanium (feat. Sia)",
+    "Titanium with Sia",
+    "Titanium Sia"
+  ],
+  "artist_aliases": [
+    "David Guetta",
+    "Sia, David Guetta"
+  ],
+  "duration_ms": 245134,
+  "min_duration_ms": 243000,
+  "max_duration_ms": 247000,
+  "levels": "titanium.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

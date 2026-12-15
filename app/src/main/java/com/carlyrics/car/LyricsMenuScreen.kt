@@ -16,7 +16,7 @@ class LyricsMenuScreen(carContext: CarContext) : Screen(carContext) {
     override fun onGetTemplate(): Template {
         val animationRow = Row.Builder()
             .setTitle("Animated lyrics")
-            .addText("Show Titanium automatically. Use only while parked.")
+            .addText("Show animations for supported songs. Use only while parked.")
             .setToggle(
                 Toggle.Builder { enabled ->
                     LyricsDisplaySettings.setAnimatedLyricsEnabled(enabled)

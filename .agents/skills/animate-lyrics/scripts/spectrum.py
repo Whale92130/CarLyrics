@@ -1,8 +1,4 @@
-"""Reduce the album mix to 19 smooth frequency envelopes. Requires NumPy and FFmpeg."""
-
-import subprocess
-import sys
-from pathlib import Path
+"""Reduce decoded mono samples to 19 smooth frequency envelopes. Requires NumPy."""
 
 import numpy as np
 
@@ -10,7 +6,6 @@ RATE = 16000
 WINDOW = 2048
 HOP = 640  # 40 ms
 BANDS = 19
-OUTPUT = Path(__file__).resolve().parents[1] / "app/src/main/assets/titanium.levels"
 
 
 def levels(samples):
@@ -30,14 +25,3 @@ def levels(samples):
     for i in range(1, len(value)):
         value[i] = np.maximum(value[i], value[i - 1] * .75)
     return np.rint(value * 255).astype(np.uint8)
-
-
-if __name__ == "__main__":
-    pcm = subprocess.check_output([
-        "ffmpeg", "-v", "error", "-i", sys.argv[1], "-vn", "-ac", "1",
-        "-ar", str(RATE), "-f", "f32le", "pipe:1",
-    ])
-    samples = np.frombuffer(pcm, dtype="<f4")
-    if abs(len(samples) / RATE - 245.134) > .05:
-        raise SystemExit("Expected the 245.134-second album mix")
-    OUTPUT.write_bytes(levels(samples).tobytes())

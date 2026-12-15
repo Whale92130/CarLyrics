@@ -1,5 +1,7 @@
 # Automatic Titanium lyrics
 
+Titanium is the reference score in the [shared song catalog](ANIMATIONS.md).
+
 While parked, open the normal CarLyrics display and play David Guetta's
 **Titanium (feat. Sia)** from *Nothing But the Beat* (about 4:05). The
 animation replaces the center lyrics automatically, including if you open
@@ -22,7 +24,7 @@ in memory and defaults to on when the process starts.
 
 ## Phone preview
 
-Open **Titanium preview** beside **Back-seat Lyrics**. If the album track
+Open **Animated lyrics** beside **Back-seat Lyrics** and select Titanium for the demo. If the album track
 is active with timing available, the preview follows it. Otherwise it starts
 a silent demo. Use **Follow music player** to switch modes. The demo has its
 own pause, seek and replay controls and never changes music playback.
@@ -68,14 +70,14 @@ the SIL Open Font License.
 
 ## Timing
 
-TitaniumScore.kt holds the word timings for the supplied 245.134-second
+`app/src/main/assets/animations/titanium/lines.json` holds the word timings for the supplied 245.134-second
 album mix. Initial estimates from [LRCLIB](https://lrclib.net/api/get/370992)
 were adjusted by listening to the recording. Mark entries place a syllable
 boundary at a letter count and a millisecond offset from the word onset.
 The renderer interpolates between these points. Timings are hand estimates,
 so different releases and display latency may shift alignment.
 
-TitaniumFlow.kt derives the scroll, highlight and afterglow directly from
+LyricFlow.kt derives the scroll, highlight and afterglow directly from
 playback position. Pausing holds the same frame. Seeking reconstructs the
 frame immediately. The renderer doesn't need a microphone or live analysis.
 
@@ -97,7 +99,7 @@ album mix. To regenerate it with NumPy and FFmpeg, run the following
 from the repository root with the original recording.
 
 ```sh
-python3 tools/titanium_levels.py "/path/to/Titanium (feat. Sia).mp3"
+python3 .agents/skills/animate-lyrics/scripts/prepare.py "/path/to/Titanium (feat. Sia).mp3" --id titanium --output /tmp/titanium-work
 ```
 
 ## Reproduce the render
@@ -110,8 +112,8 @@ To export a silent 1024 × 576 video, install FFmpeg with libx264, choose a
 new output file and run the following on Linux.
 
 ```sh
-FLOW_VIDEO="$PWD/titanium.mp4" bash gradlew testDebugUnitTest \
-  --tests '*TitaniumFlowTest.renderOnCarHost' --rerun-tasks
+FLOW_SONG=titanium FLOW_VIDEO=/tmp/titanium.mp4 bash gradlew testDebugUnitTest \
+  --tests '*SongRenderTest.renderOnCarHost' --rerun-tasks
 ```
 
 The AndroidX test car host registers the real screen and delivers a bitmap-backed

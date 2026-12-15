@@ -8,6 +8,8 @@ import android.os.Looper
 import android.view.View
 import android.widget.Button
 import android.widget.SeekBar
+import android.widget.Spinner
+import com.carlyrics.car.AnimationCatalog
 import androidx.appcompat.widget.SwitchCompat
 import com.carlyrics.media.MediaState
 import com.carlyrics.media.TrackInfo
@@ -24,14 +26,46 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "w390dp-h844dp-night")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class TitaniumPreviewTest {
+class AnimationPreviewTest {
+    @Test fun pickerAndLivePlaybackUseEachSongsOwnData() {
+        MediaState.set(null)
+        val controller = Robolectric.buildActivity(AnimationPreviewActivity::class.java).setup()
+        try {
+            val screen = controller.get()
+            val catalog = AnimationCatalog(screen.assets)
+            val main = shadowOf(Looper.getMainLooper())
+            val picker = screen.findViewById<Spinner>(R.id.preview_song)
+            val seek = screen.findViewById<SeekBar>(R.id.preview_seek)
+            val panel = screen.findViewById<AnimationPreviewView>(R.id.preview_canvas)
+            assertEquals(catalog.songs.size, picker.count)
+            for ((i, song) in catalog.songs.withIndex()) {
+                picker.setSelection(i)
+                main.idleFor(100, TimeUnit.MILLISECONDS)
+                assertEquals(song.id, panel.flow?.score?.song?.id)
+                assertEquals(song.duration.toInt(), seek.max)
+            }
+            screen.findViewById<SwitchCompat>(R.id.preview_follow).performClick()
+            for (song in catalog.songs.reversed()) {
+                MediaState.set(TrackInfo(song.title, song.artist, null, song.duration,
+                    playbackPositionMillis = 0L, playbackSpeed = 0f, playbackUpdatedAtElapsedMillis = 0L))
+                main.idle()
+                assertEquals(song.id, panel.flow?.score?.song?.id)
+                assertEquals(song.duration.toInt(), seek.max)
+                assertEquals(0L, panel.position)
+            }
+        } finally {
+            controller.pause().stop().destroy()
+            MediaState.set(null)
+        }
+    }
+
     @Test fun demoAndLiveClocksAreIndependent() {
         MediaState.set(null)
-        val controller = Robolectric.buildActivity(TitaniumPreviewActivity::class.java).setup()
+        val controller = Robolectric.buildActivity(AnimationPreviewActivity::class.java).setup()
         try {
             val screen = controller.get()
             val looper = shadowOf(Looper.getMainLooper())
-            val panel = screen.findViewById<TitaniumPreviewView>(R.id.preview_canvas)
+            val panel = screen.findViewById<AnimationPreviewView>(R.id.preview_canvas)
             val play = screen.findViewById<Button>(R.id.preview_play)
             val seek = screen.findViewById<SeekBar>(R.id.preview_seek)
             val follow = screen.findViewById<SwitchCompat>(R.id.preview_follow)

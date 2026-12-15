@@ -17,7 +17,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="@string/titanium_preview"
+                android:text="@string/animation_preview"
                 android:textAppearance="?attr/textAppearanceTitleLarge" />
             <Button
                 android:id="@+id/preview_back"
@@ -26,7 +26,13 @@
                 android:layout_height="wrap_content"
                 android:text="@string/preview_back" />
         </LinearLayout>
-        <com.carlyrics.TitaniumPreviewView
+        <Spinner
+            android:id="@+id/preview_song"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:saveEnabled="false"
+            android:contentDescription="@string/preview_song" />
+        <com.carlyrics.AnimationPreviewView
             android:id="@+id/preview_canvas"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

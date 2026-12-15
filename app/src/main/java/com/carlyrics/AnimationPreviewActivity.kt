@@ -7,6 +7,9 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.Spinner
 import android.widget.Button
 import android.widget.SeekBar
 import android.widget.TextView
@@ -14,11 +17,18 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.carlyrics.car.TitaniumFlow
+import com.carlyrics.car.AnimationCatalog
+import com.carlyrics.car.AnimatedSong
+import com.carlyrics.car.LyricFlow
 import com.carlyrics.media.MediaState
 
-class TitaniumPreviewView(context: Context, attrs: AttributeSet) : View(context, attrs) {
-    private val flow = TitaniumFlow(context.assets)
+class AnimationPreviewView(context: Context, attrs: AttributeSet) : View(context, attrs) {
+    internal var flow: LyricFlow? = null
+        set(value) {
+            if (field === value) return
+            field = value
+            invalidate()
+        }
     private val area = Rect()
     var position: Long? = null
         set(value) {
@@ -33,15 +43,18 @@ class TitaniumPreviewView(context: Context, attrs: AttributeSet) : View(context,
     }
 
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(TitaniumFlow.PAPER)
+        canvas.drawColor(LyricFlow.PAPER)
         area.set(0, 0, width, height)
-        position?.let { flow.draw(canvas, area, it) }
+        position?.let { flow?.draw(canvas, area, it) }
     }
 }
 
 /** Demo time belongs to this screen. Live mode only reads the active media session. */
-class TitaniumPreviewActivity : AppCompatActivity() {
-    private lateinit var panel: TitaniumPreviewView
+class AnimationPreviewActivity : AppCompatActivity() {
+    private val catalog by lazy { AnimationCatalog(assets) }
+    private lateinit var demo: AnimatedSong
+    private lateinit var picker: Spinner
+    private lateinit var panel: AnimationPreviewView
     private lateinit var seek: SeekBar
     private lateinit var play: Button
     private lateinit var follow: SwitchCompat
@@ -58,7 +71,7 @@ class TitaniumPreviewActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.titanium_preview)
+        setContentView(R.layout.animation_preview)
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.preview_root)) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
@@ -71,17 +84,41 @@ class TitaniumPreviewActivity : AppCompatActivity() {
         play = findViewById(R.id.preview_play)
         follow = findViewById(R.id.preview_follow)
         seek = findViewById(R.id.preview_seek)
-        seek.max = TitaniumFlow.END.toInt()
+        picker = findViewById(R.id.preview_song)
+        val songs = catalog.songs
+        if (songs.isEmpty()) {
+            status.setText(R.string.preview_empty)
+            listOf(panel, picker, time, play, seek, follow).forEach { it.visibility = View.GONE }
+            return
+        }
+        val current = catalog.match(MediaState.current)
+        demo = songs.find { it.id == savedInstanceState?.getString("song") } ?: current ?: songs.first()
+        picker.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item,
+            songs.map { it.title + " · " + it.artist }).apply {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        picker.setSelection(songs.indexOf(demo))
+        picker.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: AdapterView<*>) = Unit
+            override fun onItemSelected(parent: AdapterView<*>, view: View?, position: Int, id: Long) {
+                if (demo === songs[position]) return
+                demo = songs[position]
+                demoMs = 0L
+                lastTick = SystemClock.elapsedRealtime()
+                running = true
+                render()
+            }
+        }
         demoMs = savedInstanceState?.getLong("position") ?: 0L
         running = savedInstanceState?.getBoolean("playing") ?: true
         follow.isChecked = savedInstanceState?.getBoolean("live")
-            ?: (TitaniumFlow.positionFor(MediaState.current, SystemClock.elapsedRealtime()) != null)
+            ?: (current?.positionFor(MediaState.current, SystemClock.elapsedRealtime()) != null)
         follow.setOnCheckedChangeListener { _, _ ->
             lastTick = SystemClock.elapsedRealtime()
             render()
         }
         play.setOnClickListener {
-            if (demoMs == TitaniumFlow.END) demoMs = 0L
+            if (demoMs == demo.duration) demoMs = 0L
             running = !running
             lastTick = SystemClock.elapsedRealtime()
             render()
@@ -104,6 +141,7 @@ class TitaniumPreviewActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (!::demo.isInitialized) return
         lastTick = SystemClock.elapsedRealtime()
         MediaState.observe(listener)
         render()
@@ -116,6 +154,7 @@ class TitaniumPreviewActivity : AppCompatActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        if (::demo.isInitialized) outState.putString("song", demo.id)
         outState.putLong("position", demoMs)
         outState.putBoolean("playing", running)
         outState.putBoolean("live", follow.isChecked)
@@ -128,13 +167,26 @@ class TitaniumPreviewActivity : AppCompatActivity() {
         val live = follow.isChecked
         val track = MediaState.current
         if (!live && running && !dragging) {
-            demoMs = (demoMs + now - lastTick).coerceAtMost(TitaniumFlow.END)
-            if (demoMs == TitaniumFlow.END) running = false
+            demoMs = (demoMs + now - lastTick).coerceAtMost(demo.duration)
+            if (demoMs == demo.duration) running = false
         }
         lastTick = now
-        val position = if (live) TitaniumFlow.positionFor(track, now) else demoMs
+        val song = if (live) catalog.match(track) else demo
+        val flow = catalog.rendererFor(song)
+        val position = when {
+            flow == null -> null
+            live -> song?.positionFor(track, now)
+            else -> demoMs
+        }
+        panel.flow = flow
         panel.position = position
+        val duration = song?.duration ?: 0L
+        if (seek.max != duration.toInt()) {
+            seek.max = duration.toInt()
+            lastSecond = -1L
+        }
         val label = when {
+            !live && flow == null -> R.string.preview_empty
             !live -> R.string.preview_demo
             position == null -> R.string.preview_waiting
             else -> R.string.preview_live
@@ -145,18 +197,19 @@ class TitaniumPreviewActivity : AppCompatActivity() {
             panel.visibility = if (position == null) View.GONE else View.VISIBLE
             time.visibility = panel.visibility
             seek.visibility = panel.visibility
+            picker.visibility = if (live) View.GONE else View.VISIBLE
             seek.isEnabled = !live
-            play.visibility = if (live) View.GONE else View.VISIBLE
+            play.visibility = if (live || position == null) View.GONE else View.VISIBLE
         }
         val second = (position ?: 0L) / 1000L
         if (lastSecond != second) {
             lastSecond = second
-            time.text = getString(R.string.preview_time, second / 60, second % 60)
+            time.text = getString(R.string.preview_time, second / 60, second % 60, duration / 60000, duration / 1000 % 60)
         }
         if (!dragging) seek.progress = position?.toInt() ?: 0
         val action = when {
             running -> R.string.preview_pause
-            demoMs == TitaniumFlow.END -> R.string.preview_replay
+            demoMs == demo.duration -> R.string.preview_replay
             else -> R.string.preview_play
         }
         if (play.tag != action) {
@@ -164,7 +217,7 @@ class TitaniumPreviewActivity : AppCompatActivity() {
             play.setText(action)
         }
         val moving = if (live) position != null && track?.isPlaying == true && track.playbackSpeed > 0
-            else running && !dragging
+            else position != null && running && !dragging
         if (moving) panel.postDelayed(tick, 33L)
     }
 }

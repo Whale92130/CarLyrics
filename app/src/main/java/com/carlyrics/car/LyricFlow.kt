@@ -8,17 +8,14 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.Typeface
-import com.carlyrics.car.TitaniumScore.Line
-import com.carlyrics.car.TitaniumScore.Word
-import com.carlyrics.media.TrackInfo
+import com.carlyrics.car.SongScore.Line
+import com.carlyrics.car.SongScore.Word
 import kotlin.math.abs
 import kotlin.math.min
 
 /** A continuous lyric sheet. All positions and colors are functions of media time. */
-internal class TitaniumFlow(assets: AssetManager) {
+internal class LyricFlow(assets: AssetManager, val score: SongScore) {
     companion object {
-        const val START = 0L
-        const val END = 245_134L
         const val PAPER = 0xff080911.toInt()
         private const val UNSUNG = 0xffb8c3dd.toInt()
         private const val SCENE_HEIGHT = 510f
@@ -26,31 +23,13 @@ internal class TitaniumFlow(assets: AssetManager) {
         private const val EDGE = .03f
         private const val LEAD = 530
         private const val TURN = 760
-
-        // Only the album version has a score. Accept common player credit formats.
-        private val title = Regex(
-            """titanium(?:[\s(–—\[-]+(?:feat(?:uring)?|ft|with)\.?\s+sia[)\]]?)?(?:[\s•·|/-]+\(?lossless\)?)?""",
-            RegexOption.IGNORE_CASE
-        )
-        private val artist = Regex("""\bdavid\s+guetta\b""", RegexOption.IGNORE_CASE)
-
-        fun matches(track: TrackInfo): Boolean =
-            (track.durationMillis ?: 0L) in 243_000L..247_000L &&
-                title.matches(track.title.trim()) && artist.containsMatchIn(track.artist.orEmpty())
-
-        fun positionFor(track: TrackInfo?, now: Long): Long? {
-            if (track == null || !matches(track)) return null
-            val position = if (track.isPlaying) track.estimatedPositionMillis(now)
-                else track.playbackPositionMillis
-            return position?.takeIf { it in START until minOf(END, track.durationMillis ?: END) }
-        }
     }
 
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         typeface = Typeface.createFromAsset(assets, "fonts/Manrope-ExtraBold.ttf")
         textSize = 90f
     }
-    private val breaks = TitaniumBreaks(assets, ink.typeface)
+    val breaks = SongBreaks(score, ink.typeface)
     // Draw in fractions of the viewport. Only the outer 3% feathers to the background.
     private val mask = Paint().apply {
         shader = LinearGradient(-.5f, 0f, -.5f + EDGE, 0f, PAPER, PAPER and 0xffffff, Shader.TileMode.CLAMP)
@@ -64,7 +43,7 @@ internal class TitaniumFlow(assets: AssetManager) {
         val pan: IntRange?, val minWindow: Float
     )
 
-    private val rows = TitaniumScore.lines.map { line ->
+    private val rows = score.lines.map { line ->
         var x = 0f
         val space = ink.measureText(" ")
         val tokens = line.words.map { word ->
@@ -122,9 +101,9 @@ internal class TitaniumFlow(assets: AssetManager) {
         val row = rows[next].line
         val standalone = beginsSection(next)
         val arrive = ease(time, row.start - LEAD, TURN)
-        val closesSection = TitaniumBreaks.afterLine[next].hasSpectrum
-        val enter = if (standalone) ease(time, row.start - TitaniumBreaks.ENTER, TitaniumBreaks.ENTER) else 1f
-        val leave = if (closesSection) ease(time, row.end, TitaniumBreaks.EXIT) else 0f
+        val closesSection = breaks.afterLine[next].hasSpectrum
+        val enter = if (standalone) ease(time, row.start - SongBreaks.ENTER, SongBreaks.ENTER) else 1f
+        val leave = if (closesSection) ease(time, row.end, SongBreaks.EXIT) else 0f
         val section = enter * (1 - leave)
         val sheet = save()
         translate(0f, 21 * (1 - enter) - 103 * leave)
@@ -137,7 +116,7 @@ internal class TitaniumFlow(assets: AssetManager) {
             val line = rows[index].line
             val approach = ease(time, line.start - 5100, 1300)
             // Keep the sung line in place through a short pause, then let it scroll away.
-            val releaseAt = maxOf(line.end + 3750, TitaniumBreaks.afterLine[index].end)
+            val releaseAt = maxOf(line.end + 3750, breaks.afterLine[index].end)
             val release = 1 - ease(time, releaseAt, 1350)
             val opacity = approach * release * section
             if (opacity > 0) drawRow(rows[index], distance, time, opacity, available)
@@ -154,7 +133,7 @@ internal class TitaniumFlow(assets: AssetManager) {
     }
 
     private fun beginsSection(index: Int) =
-        index == 0 || TitaniumBreaks.afterLine[index - 1].hasSpectrum
+        index == 0 || breaks.afterLine[index - 1].hasSpectrum
 
     private fun Canvas.drawRow(row: Row, distance: Float, time: Int, opacity: Float, available: Float) {
         val focus = (1f - abs(distance)).coerceIn(0f, 1f)

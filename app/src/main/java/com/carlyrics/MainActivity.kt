@@ -163,8 +163,8 @@ class MainActivity : AppCompatActivity() {
                 })
             }
             addAction("Back-seat Lyrics") { showBackSeatLyrics() }
-            addAction(getString(R.string.titanium_preview)) {
-                startActivity(Intent(this@MainActivity, TitaniumPreviewActivity::class.java))
+            addAction(getString(R.string.animation_preview)) {
+                startActivity(Intent(this@MainActivity, AnimationPreviewActivity::class.java))
             }
         }
         root.addView(displays, horizontalMarginParams(topMarginDp = 0, bottomMarginDp = 10))

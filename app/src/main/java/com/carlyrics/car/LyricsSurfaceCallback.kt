@@ -45,7 +45,7 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
     private var dismissedGetMarriedTrackKey: String? = null
     private val transportButtons = mutableListOf<TransportButton>()
 
-    private val flow by lazy { TitaniumFlow(assets) }
+    private val catalog by lazy { AnimationCatalog(assets) }
     private var drawingAnimation = false
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -152,15 +152,16 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
         try {
             val track = MediaState.current
             val area = drawableArea(canvas, container)
-            val position = if (LyricsDisplaySettings.animatedLyricsEnabled) {
-                TitaniumFlow.positionFor(track, SystemClock.elapsedRealtime())
+            val flow = if (LyricsDisplaySettings.animatedLyricsEnabled) {
+                catalog.rendererFor(catalog.match(track))
             } else null
+            val position = flow?.score?.song?.positionFor(track, SystemClock.elapsedRealtime())
             drawingAnimation = position != null
             configurePaints()
-            canvas.drawColor(if (drawingAnimation) TitaniumFlow.PAPER else backgroundColor())
+            canvas.drawColor(if (drawingAnimation) LyricFlow.PAPER else backgroundColor())
             // Keep the progress shadow and other content out of the host's reserved area.
             canvas.clipRect(area)
-            if (position != null) {
+            if (flow != null && position != null) {
                 resetLyricTransition()
                 lyricTapBounds = null
                 getMarriedButtonBounds = null
@@ -170,8 +171,8 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
                     lyricsArea.left += transportControlsReservedWidth(area).roundToInt()
                 }
                 // The credits have no footer. Ease its space back in before the first vocal.
-                val first = TitaniumScore.lines.first().start
-                val last = TitaniumScore.lines.last().end
+                val first = flow.score.lines.first().start
+                val last = flow.score.lines.last().end
                 val outside = maxOf(first - position, position - last)
                 val fraction = (outside / 550f).coerceIn(0f, 1f)
                 val reserve = 1f - fraction * fraction * (3f - 2f * fraction)
@@ -193,7 +194,7 @@ class LyricsSurfaceCallback(assets: android.content.res.AssetManager) : SurfaceC
                     transportButtons.clear()
                 }
                 // The opening and closing cards already show the title and artist.
-                if (position == null || position in TitaniumScore.lines.first().start..TitaniumScore.lines.last().end) {
+                if (flow == null || position == null || flow.score.showFooter(position)) {
                     drawSongFooter(canvas, area, track)
                 }
                 drawProgressBar(canvas, area, track)

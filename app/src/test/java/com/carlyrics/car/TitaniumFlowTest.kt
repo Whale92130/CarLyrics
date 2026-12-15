@@ -24,7 +24,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.nio.ByteBuffer
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -35,25 +34,56 @@ class TitaniumFlowTest {
         playbackPositionMillis = 68130L, playbackSpeed = 0f, playbackUpdatedAtElapsedMillis = 0L
     )
 
+    private val catalog by lazy {
+        val app: Application = RuntimeEnvironment.getApplication()
+        AnimationCatalog(app.assets)
+    }
+    private val titanium by lazy { catalog.songs.single { it.id == "titanium" } }
+    private val animation by lazy { requireNotNull(catalog.rendererFor(titanium)) }
+
+    @Test fun everyBundledSongIsDiscoverableAndSeekable() {
+        val app: Application = RuntimeEnvironment.getApplication()
+        assertEquals(app.assets.list("animations")!!.map { it.substringBefore('/') }.toSet(), catalog.songs.map { it.id }.toSet())
+        assertTrue(catalog.songs.isNotEmpty())
+        val image = Bitmap.createBitmap(800, 360, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(image)
+        val area = Rect(0, 0, 800, 360)
+        for (song in catalog.songs + catalog.songs.reversed()) {
+            val track = original.copy(title = song.title, artist = song.artist, durationMillis = song.duration)
+            assertSame(song, catalog.match(track))
+            val renderer = requireNotNull(catalog.rendererFor(song))
+            assertSame(song, renderer.score.song)
+            assertSame(renderer, catalog.rendererFor(catalog.match(track)))
+            assertNull(catalog.match(track.copy(durationMillis = null)))
+            assertNull(song.positionFor(track.copy(playbackPositionMillis = song.duration), 0))
+            val lines = renderer.score.lines
+            for (ms in listOf(0L, lines.first().start.toLong(), song.duration - 1, song.duration / 2)) {
+                image.eraseColor(LyricFlow.PAPER)
+                renderer.draw(canvas, area, ms)
+            }
+        }
+        image.recycle()
+    }
+
     @Test fun excludesOtherRecordings() {
-        assertTrue(TitaniumFlow.matches(original))
-        assertTrue(TitaniumFlow.matches(original.copy(title = "TITANIUM", artist = "David Guetta, Sia")))
-        assertTrue(TitaniumFlow.matches(original.copy(title = "Titanium [ft. Sia] - Lossless")))
-        assertFalse(TitaniumFlow.matches(original.copy(title = "Titanium (feat. Sia) - Live")))
-        assertFalse(TitaniumFlow.matches(original.copy(title = "Titanium Acoustic")))
-        assertFalse(TitaniumFlow.matches(original.copy(title = "Titanium 2")))
-        assertFalse(TitaniumFlow.matches(original.copy(durationMillis = 210000L)))
-        assertFalse(TitaniumFlow.matches(original.copy(title = "Titanium (Remix)")))
-        assertFalse(TitaniumFlow.matches(original.copy(artist = "Other")))
-        assertFalse(TitaniumFlow.matches(original.copy(durationMillis = null)))
+        assertTrue(titanium.matches(original))
+        assertTrue(titanium.matches(original.copy(title = "TITANIUM", artist = "David Guetta, Sia")))
+        assertTrue(titanium.matches(original.copy(title = "Titanium [ft. Sia] - Lossless")))
+        assertFalse(titanium.matches(original.copy(title = "Titanium (feat. Sia) - Live")))
+        assertFalse(titanium.matches(original.copy(title = "Titanium Acoustic")))
+        assertFalse(titanium.matches(original.copy(title = "Titanium 2")))
+        assertFalse(titanium.matches(original.copy(durationMillis = 210000L)))
+        assertFalse(titanium.matches(original.copy(title = "Titanium (Remix)")))
+        assertFalse(titanium.matches(original.copy(artist = "Other")))
+        assertFalse(titanium.matches(original.copy(durationMillis = null)))
     }
 
     @Test fun automaticSelectionUsesTheMediaClock() {
-        fun position(track: TrackInfo?) = TitaniumFlow.positionFor(track, 1000L)
+        fun position(track: TrackInfo?) = titanium.positionFor(track, 1000L)
         assertNull(position(null))
         assertNull(position(original.copy(playbackPositionMillis = null)))
         assertNull(position(original.copy(playbackPositionMillis = -1L)))
-        assertNull(position(original.copy(playbackPositionMillis = TitaniumFlow.END)))
+        assertNull(position(original.copy(playbackPositionMillis = titanium.duration)))
         assertNull(position(original.copy(durationMillis = 244000L, playbackPositionMillis = 244000L)))
         assertEquals(0L, position(original.copy(playbackPositionMillis = 0L)))
         assertEquals(68130L, position(original.copy(playbackSpeed = 1f)))
@@ -61,9 +91,9 @@ class TitaniumFlowTest {
     }
 
     @Test fun vocalTimingAndSyllables() {
-        val lines = TitaniumScore.lines
+        val lines = animation.score.lines
         assertTrue(lines.zipWithNext().all { (a, b) -> a.end <= b.start })
-        assertTrue(lines.last().end < TitaniumFlow.END)
+        assertTrue(lines.last().end < titanium.duration)
         for (line in lines) {
             assertTrue(line.words.zipWithNext().all { (a, b) -> a.end <= b.start })
             line.pan?.let { assertTrue(it.first >= line.start && it.last in it.first + 1..line.end) }
@@ -85,14 +115,14 @@ class TitaniumFlowTest {
     }
 
     @Test fun countInFollowsTheNextVocal() {
-        val lines = TitaniumScore.lines
+        val lines = animation.score.lines
         val hook = lines.last { it.start < 78000 }
         assertTrue(hook.end in 76700..76800)
         assertEquals("TITANIUM", hook.words.last().text)
         assertTrue(lines.flatMap { it.words }.any { it.text == "BULLETPROOF" })
         val verse = lines.first { it.start > 78000 }
-        val gap = TitaniumBreaks.gaps.single { it.start == hook.end }
-        assertEquals(verse.start, gap.resume)
+        val gap = animation.breaks.gaps.single { it.start == hook.end }
+        assertEquals(verse.start, gap.end)
         assertNull(gap.number(verse.start - 3001))
         for (n in 3 downTo 1) {
             val start = verse.start - n * 1000
@@ -100,34 +130,33 @@ class TitaniumFlowTest {
             assertEquals(n, gap.number(start + 999))
         }
         assertNull(gap.number(verse.start))
-        assertNull(TitaniumBreaks.gaps.last().number(244000))
+        assertNull(animation.breaks.gaps.last().number(244000))
     }
 
     @Test fun onlyGapsOfAtLeastFifteenSecondsShowTheSpectrum() {
-        val short = TitaniumBreaks.Gap(1000, 15999)
+        val short = SongBreaks.Gap(1000, 15999)
         assertFalse(short.hasSpectrum)
         assertNull(short.number(15000))
-        assertTrue(TitaniumBreaks.Gap(1000, 16000).hasSpectrum)
+        assertTrue(SongBreaks.Gap(1000, 16000).hasSpectrum)
         assertEquals(
             listOf(0 to 16450, 76769 to 92860, 230069 to 245134),
-            TitaniumBreaks.gaps.map { it.start to it.end }
+            animation.breaks.gaps.map { it.start to it.end }
         )
     }
 
     @Test fun shortBreakKeepsTheSungLineVisible() {
-        val app: Application = RuntimeEnvironment.getApplication()
-        val flow = TitaniumFlow(app.assets)
+        val flow = animation
         val area = Rect(0, 0, 1000, 510)
         // The 12.207 s gap after the last chorus used to clear the whole sheet.
         fun center(ms: Long): Bitmap {
             val image = Bitmap.createBitmap(area.width(), area.height(), Bitmap.Config.ARGB_8888)
-            image.eraseColor(TitaniumFlow.PAPER)
+            image.eraseColor(LyricFlow.PAPER)
             flow.draw(Canvas(image), area, ms)
             return Bitmap.createBitmap(image, 0, 180, area.width(), 150)
         }
         val held = center(216000)
         val blank = Bitmap.createBitmap(held.width, held.height, Bitmap.Config.ARGB_8888)
-        blank.eraseColor(TitaniumFlow.PAPER)
+        blank.eraseColor(LyricFlow.PAPER)
         assertFalse(held.sameAs(blank))
         assertTrue(held.sameAs(center(220000)))
         assertTrue(held.sameAs(center(224000)))
@@ -138,20 +167,19 @@ class TitaniumFlowTest {
         val refresh = paused.estimatedPositionMillis(30_000L)
         assertEquals(68130L, refresh)
         val refreshed = paused.copy(playbackPositionMillis = refresh, playbackUpdatedAtElapsedMillis = 30_000L)
-        assertEquals(68130L, TitaniumFlow.positionFor(refreshed, 60_000L))
+        assertEquals(68130L, titanium.positionFor(refreshed, 60_000L))
         assertEquals(69130L, refreshed.copy(isPlaying = true).estimatedPositionMillis(31_000L))
     }
 
     @Test fun creditsAndScrollingFillTheAvailableWidthAfterResize() {
-        val app: Application = RuntimeEnvironment.getApplication()
-        val flow = TitaniumFlow(app.assets)
+        val flow = animation
         // Reuse the renderer to catch masks or measurements left over from a previous surface.
         for ((w, h) in listOf(800 to 396, 1440 to 540, 1280 to 480, 1248 to 444, 1024 to 380)) {
             val image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(image)
             val pixels = IntArray(w * h)
             fun frame(ms: Long) {
-                image.eraseColor(TitaniumFlow.PAPER)
+                image.eraseColor(LyricFlow.PAPER)
                 flow.draw(canvas, Rect(0, 0, w, h), ms)
                 image.getPixels(pixels, 0, w, 0, 0, w, h)
             }
@@ -219,7 +247,7 @@ class TitaniumFlowTest {
                     var controls = 0
                     var footer = 0
                     for (i in pixels.indices) {
-                        if (pixels[i] == TitaniumFlow.PAPER) continue
+                        if (pixels[i] == LyricFlow.PAPER) continue
                         val x = i % width
                         val y = i / width
                         assertTrue("Overflow at $x,$y at $ms", area.contains(x, y))
@@ -284,7 +312,7 @@ class TitaniumFlowTest {
             MediaState.set(original.copy(isPlaying = true, playbackSpeed = 1f,
                 playbackPositionMillis = 0L, playbackUpdatedAtElapsedMillis = SystemClock.elapsedRealtime()))
             looper.idle()
-            assertEquals(TitaniumFlow.PAPER, bitmap.getPixel(0, 0))
+            assertEquals(LyricFlow.PAPER, bitmap.getPixel(0, 0))
             fun panel(source: Bitmap) = Bitmap.createBitmap(source, 0, 0, source.width, 480)
             val opening = panel(bitmap)
             looper.idleFor(450, TimeUnit.MILLISECONDS)
@@ -295,7 +323,7 @@ class TitaniumFlowTest {
             LyricsDisplaySettings.setMediaControlsEnabled(true)
             looper.idle()
             assertFalse(chorus.sameAs(bitmap))
-            assertEquals(TitaniumFlow.PAPER, bitmap.getPixel(0, 0))
+            assertEquals(LyricFlow.PAPER, bitmap.getPixel(0, 0))
             LyricsDisplaySettings.setMediaControlsEnabled(false)
             looper.idle()
             assertTrue(chorus.sameAs(bitmap))
@@ -362,16 +390,26 @@ class TitaniumFlowTest {
                 assertTrue(frame.sameAs(bitmap))
                 frame.recycle()
             }
-            System.getenv("FLOW_VIDEO")?.let { exportVideo(bitmap, it, ::seek) }
-            seek(TitaniumFlow.END)
-            assertNotEquals(TitaniumFlow.PAPER, bitmap.getPixel(0, 0))
+            // Exercise switching on the same actual callback, including equal media positions.
+            for (song in catalog.songs.filter { it != titanium }) {
+                val alternate = original.copy(title = song.title, artist = song.artist,
+                    durationMillis = song.duration, playbackPositionMillis = minOf(song.duration / 2, 68130L))
+                MediaState.set(alternate)
+                looper.idle()
+                assertEquals(LyricFlow.PAPER, bitmap.getPixel(0, 0))
+                assertFalse(chorus.sameAs(bitmap))
+                seek(68130)
+                assertTrue(chorus.sameAs(bitmap))
+            }
+            seek(titanium.duration)
+            assertNotEquals(LyricFlow.PAPER, bitmap.getPixel(0, 0))
             seek(68130)
             assertTrue(chorus.sameAs(bitmap))
             callback.onClick(512f, 288f)
             assertTrue(chorus.sameAs(bitmap))
             LyricsDisplaySettings.setAnimatedLyricsEnabled(false)
             looper.idle()
-            assertNotEquals(TitaniumFlow.PAPER, bitmap.getPixel(0, 0))
+            assertNotEquals(LyricFlow.PAPER, bitmap.getPixel(0, 0))
             LyricsDisplaySettings.setAnimatedLyricsEnabled(true)
             looper.idle()
             assertTrue(chorus.sameAs(bitmap))
@@ -380,12 +418,12 @@ class TitaniumFlowTest {
             assertTrue(chorus.sameAs(bitmap))
             MediaState.set(original.copy(playbackPositionMillis = null))
             looper.idle()
-            assertNotEquals(TitaniumFlow.PAPER, bitmap.getPixel(0, 0))
+            assertNotEquals(LyricFlow.PAPER, bitmap.getPixel(0, 0))
             seek(68130)
             assertTrue(chorus.sameAs(bitmap))
             MediaState.set(null)
             looper.idle()
-            assertNotEquals(TitaniumFlow.PAPER, bitmap.getPixel(0, 0))
+            assertNotEquals(LyricFlow.PAPER, bitmap.getPixel(0, 0))
         } finally {
             callback.onSurfaceDestroyed(container)
             MediaState.set(null)
@@ -393,34 +431,6 @@ class TitaniumFlowTest {
             LyricsDisplaySettings.reset()
             surface.release()
             texture.release()
-        }
-    }
-
-    // Optional offline capture. The host displays ARGB_8888 as BGRA bytes in native memory.
-    private fun exportVideo(bitmap: Bitmap, output: String, seek: (Long) -> Unit) {
-        val fps = 30
-        val encoder = ProcessBuilder(
-            "ffmpeg", "-loglevel", "error", "-n", "-f", "rawvideo", "-pix_fmt", "bgra",
-            "-s", "${bitmap.width}x${bitmap.height}", "-r", "$fps", "-i", "pipe:0",
-            "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "16",
-            "-pix_fmt", "yuv420p", "-movflags", "+faststart", output
-        ).redirectError(ProcessBuilder.Redirect.INHERIT).start()
-        try {
-            val pixels = ByteBuffer.allocate(bitmap.byteCount)
-            encoder.outputStream.use { stream ->
-                var frame = 0
-                while (true) {
-                    val ms = frame++ * 1000L / fps
-                    if (ms >= TitaniumFlow.END) break
-                    seek(ms)
-                    pixels.rewind()
-                    bitmap.copyPixelsToBuffer(pixels)
-                    stream.write(pixels.array())
-                }
-            }
-            check(encoder.waitFor() == 0) { "Video export failed" }
-        } finally {
-            encoder.destroy()
         }
     }
 }
