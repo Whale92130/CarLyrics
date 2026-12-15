@@ -15,13 +15,24 @@ skill=.agents/skills/animate-lyrics/scripts
 python3 "$skill/prepare.py" /path/to/recording.mp3 --id artist-title-mix --output /tmp/my-song
 ```
 
+Choose a palette from the recording’s artwork and related visual references. The optional
+`palette` object in `song.json` overrides any of the six named cue colors with opaque
+`#RRGGBB` values. ICE and SUN also color the two sides of the circular waveform.
+The waveform follows the recording’s bass and frequency bands behind the lyrics
+and brightens during breaks of 15 seconds or longer. Older songs retain default
+colors for unspecified roles. For example, a yellow and blue soundtrack can use
+
+```json
+{"palette":{"WHITE":"#E2F6FF","ICE":"#25CEFF","SUN":"#FCEE09","ROSE":"#FCEE09","VIOLET":"#60ACFF","FIRE":"#FFE316"}}
+```
+
 Review the generated /tmp/my-song/song.json and fill in the lines array. Each line has non-overlapping words with absolute integer start and end milliseconds. Use an optional pan window inside the line. Each mark gives a Unicode character count and a millisecond offset from the word's onset. The last syllable ends at the word's end. A short example follows.
 
 ```json
 {
   "words": [
     {"text": "Night", "start": 5200, "end": 5600},
-    {"text": "RISING", "start": 5640, "end": 6760, "color": "ICE", "marks": [[3, 460]], "glow": true}
+    {"text": "RISING", "start": 5640, "end": 6760, "color": "ICE", "marks": [[3, 460]]}
   ]
 }
 ```

@@ -2,6 +2,7 @@ package com.carlyrics.car
 
 import android.content.res.AssetManager
 import org.json.JSONArray
+import org.json.JSONObject
 
 /** Vocal cues, credits and the matching recording's spectrum. Times are in milliseconds. */
 internal class SongScore(val song: AnimatedSong, val lines: List<Line>, val levels: ByteArray) {
@@ -15,8 +16,21 @@ internal class SongScore(val song: AnimatedSong, val lines: List<Line>, val leve
         private const val VIOLET = 0xFFCBBAFF.toInt()
         private const val ROSE = 0xFFFF9EAF.toInt()
 
-        private val palette = mapOf("WHITE" to WHITE, "ICE" to ICE, "SUN" to SUN,
+        private val defaults = mapOf("WHITE" to WHITE, "ICE" to ICE, "SUN" to SUN,
             "FIRE" to FIRE, "VIOLET" to VIOLET, "ROSE" to ROSE)
+
+        // Cue names are stable across songs. Older scores retain their original colors.
+        fun readPalette(colors: JSONObject?): Map<String, Int> {
+            if (colors == null) return defaults
+            require(colors.keys().asSequence().all { it in defaults })
+            return defaults.mapValues { (key, fallback) ->
+                if (!colors.has(key)) fallback else {
+                    val value = colors.getString(key)
+                    require(value.matches(Regex("#[0-9a-fA-F]{6}")))
+                    android.graphics.Color.parseColor(value)
+                }
+            }
+        }
 
         fun load(assets: AssetManager, song: AnimatedSong): SongScore {
             val folder = "animations/" + song.id
@@ -47,8 +61,7 @@ internal class SongScore(val song: AnimatedSong, val lines: List<Line>, val leve
                         offset = ms
                         Mark(text.offsetByCodePoints(0, count), ms)
                     }
-                    Word(text, start, end, palette.getValue(item.optString("color", "WHITE")),
-                        item.optBoolean("glow", false), timing)
+                    Word(text, start, end, song.palette.getValue(item.optString("color", "WHITE")), timing)
                 }
                 val pan = line.optJSONArray("pan")?.let { it.getInt(0)..it.getInt(1) }
                 if (pan != null) require(pan.first >= words.first().start &&
@@ -69,7 +82,7 @@ internal class SongScore(val song: AnimatedSong, val lines: List<Line>, val leve
     data class Mark(val letters: Int, val offset: Int)
     data class Word(
         val text: String, val start: Int, val end: Int,
-        val color: Int = WHITE, val glow: Boolean = false, val marks: List<Mark> = emptyList()
+        val color: Int = WHITE, val marks: List<Mark> = emptyList()
     ) {
         // Returns a fractional character index. The painter converts this to a
         // distance using the font advances, without drawing separate glyphs.

@@ -39,7 +39,8 @@ def main():
         parser.error("Audio duration differs from the score. Check the recording and song id.")
     with tempfile.TemporaryDirectory() as tmp:
         silent = Path(tmp) / "silent.mp4"
-        cmd = ["bash", "gradlew", ":app:testDebugUnitTest", "--tests",
+        wrapper = [str(Path("gradlew.bat").resolve())] if os.name == "nt" else ["bash", "gradlew"]
+        cmd = wrapper + [":app:testDebugUnitTest", "--tests",
                "*SongRenderTest.renderOnCarHost", "--rerun", "--max-workers=3"]
         if args.offline:
             cmd.append("--offline")

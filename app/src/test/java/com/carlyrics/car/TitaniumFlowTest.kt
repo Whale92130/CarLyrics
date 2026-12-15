@@ -110,7 +110,11 @@ class TitaniumFlowTest {
             }
         }
         val title = lines.flatMap { it.words }.first { it.text == "TITANIUM" }
-        assertTrue(title.glow)
+        assertEquals(0xffff5667.toInt(), title.color)
+        assertEquals(SongScore.ICE, SongScore.readPalette(null).getValue("ICE"))
+        assertTrue(runCatching {
+            SongScore.readPalette(org.json.JSONObject().put("ICE", "#123"))
+        }.isFailure)
         assertEquals(4f, title.cursor(title.start + 1050), .001f)
     }
 
@@ -189,7 +193,7 @@ class TitaniumFlowTest {
                 for (y in (h * from).toInt() until (h * to).toInt()) {
                     for (x in 0 until w) {
                         // Ignore the near-black last pixels of the feathered edge.
-                        if ((pixels[y * w + x] and 255) < 48) continue
+                        if (android.graphics.Color.red(pixels[y * w + x]) < 60) continue
                         left = minOf(left, x)
                         right = maxOf(right, x)
                     }
@@ -198,14 +202,19 @@ class TitaniumFlowTest {
             }
             frame(3000)
             assertTrue("Title too small at $w", span(0f, .41f) > .64f)
-            assertTrue("Artist too small at $w", span(.42f, .62f) > .54f)
-            assertTrue("Intro spectrum too narrow at $w", span(.63f, 1f) > .91f)
+            assertTrue("Artist too small at $w", span(.57f, .79f) > .54f)
             frame(20500)
             assertTrue("Pan clipped inside $w", span(.34f, .66f) > .84f)
             frame(68130)
             assertTrue("Chorus too small at $w", span(.34f, .66f) > .79f)
             frame(78000)
-            assertTrue("Spectrum too narrow at $w", span(0f, 1f) > .91f)
+            // A circular spectrum scales with height, even on ultrawide hosts.
+            val diameter = span(0f, 1f) * w
+            val lit = pixels.indices.filter { android.graphics.Color.red(pixels[it]) > 60 }
+            val height = (lit.last() - lit.first()) / w
+            assertTrue("Ring width at $w", diameter in h * .45f..h * .98f)
+            assertTrue("Ring height at $w", height.toFloat() in h * .45f..h * .99f)
+            assertTrue("Ring center at $w", pixels[h / 2 * w + w / 2] == LyricFlow.PAPER)
             image.recycle()
         }
     }
@@ -262,7 +271,7 @@ class TitaniumFlowTest {
                         }
                     }
                     assertTrue("Empty lyrics at $ms", content > 1000)
-                    if (ms == 20500L || ms == 78000L) {
+                    if (ms == 20500L) {
                         assertTrue("Right edge unused at $ms", rightmost > area.width() * .90f)
                     }
                     assertTrue("Missing buttons at $ms", controls > 500)

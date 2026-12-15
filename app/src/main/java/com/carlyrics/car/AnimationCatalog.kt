@@ -53,6 +53,7 @@ internal class AnimatedSong(val id: String, json: JSONObject) {
     val title = json.getString("title")
     val artist = json.getString("artist")
     val duration = json.getLong("duration_ms")
+    val palette = SongScore.readPalette(json.optJSONObject("palette"))
     private val minDuration = json.optLong("min_duration_ms", (duration - 2000).coerceAtLeast(1))
     private val maxDuration = json.optLong("max_duration_ms", duration + 2000)
 

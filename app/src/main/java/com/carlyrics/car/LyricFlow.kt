@@ -177,16 +177,10 @@ internal class LyricFlow(assets: AssetManager, val score: SongScore) {
             }
             ink.color = word.color
             val age = time - word.end
-            val rest = 1 - .22f * ease(age, if (word.glow) 500 else 120, 520) * focus
+            val rest = 1 - .22f * ease(age, 120, 520) * focus
             ink.alpha = (255 * sung * rest).toInt()
-            if (word.glow && age in 1..1050) {
-                val strength = ease(age, 0, 145) * (1 - ease(age, 145, 905)) * sung
-                val color = (word.color and 0xffffff) or ((166 * strength).toInt() shl 24)
-                ink.setShadowLayer(18f, 0f, 0f, color)
-            }
             drawText(word.text, token.left, 0f, ink)
             ink.shader = null
-            ink.clearShadowLayer()
         }
         restoreToCount(layer)
     }

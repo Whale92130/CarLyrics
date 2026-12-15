@@ -23,6 +23,12 @@ def check(path):
         values = score.get(key, [])
         require(isinstance(values, list) and all(isinstance(v, str) and v.strip() for v in values),
                 f"Invalid {key}")
+    roles = {"WHITE", "ICE", "SUN", "FIRE", "VIOLET", "ROSE"}
+    palette = score.get("palette", {})
+    require(isinstance(palette, dict) and palette.keys() <= roles, "Unknown palette role")
+    for key, color in palette.items():
+        require(isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color),
+                f"Expected #RRGGBB for {key}")
     length = score["duration_ms"]
     require(type(length) is int and 0 < length <= 2147483647, "Invalid duration")
     low = score.get("min_duration_ms", max(1, length - 2000))
@@ -47,8 +53,7 @@ def check(path):
             require(isinstance(text, str) and text.strip(), label + " needs text")
             require(type(start) is int and type(end) is int and previous <= start < end <= length,
                     label + " overlaps another cue or has invalid bounds")
-            require(type(word.get("glow", False)) is bool, label + " glow must be boolean")
-            require(word.get("color", "WHITE") in ("WHITE", "ICE", "SUN", "FIRE", "VIOLET", "ROSE"),
+            require(word.get("color", "WHITE") in roles,
                     label + " has an unknown color")
             if start - previous >= 15000:
                 require(j == 1, label + " needs a new line after the break")
@@ -80,7 +85,7 @@ def install(path, replace):
     dest = root / "animations" / song["id"]
     require(not dest.exists() or replace, f"{dest} already exists. Use --replace to update it")
     keys = ("id", "title", "artist", "title_aliases", "artist_aliases", "duration_ms",
-            "min_duration_ms", "max_duration_ms", "levels", "bands", "frame_ms")
+            "min_duration_ms", "max_duration_ms", "palette", "levels", "bands", "frame_ms")
     metadata = {k: song[k] for k in keys if k in song}
     cues = [json.dumps(line, ensure_ascii=False) for line in song["lines"]]
     dest.parent.mkdir(parents=True, exist_ok=True)

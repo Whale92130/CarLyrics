@@ -50,7 +50,7 @@ without assuming a particular vehicle or scaling the letters sideways.
 The edge fade occupies only the outer 3% on each side. The renderer uses
 the bundled font and each word's timing to limit travel so the word being
 sung stays visible from onset through release. Surrounding lines fit as
-complete phrases. The equalizer spans about 95% of its available width.
+complete phrases. The waveform stays circular as the display changes width.
 
 ## Scrolling and color
 
@@ -62,9 +62,9 @@ capitalized. The recorded vocal cuts off earlier at the drops, so the
 first instrumental takes over at 1:16.769.
 
 Each word is drawn as a whole. A soft edge advances through the text using
-the font's measured glyph widths. White marks ordinary words. Warm colors
-highlight intensity, blue marks the title and violet carries quieter phrases.
-Selected words glow for up to 1.05 seconds after their vocal ends. The layout
+the font's measured glyph widths. The red and white *Nothing But the Beat* palette uses crimson for the title,
+coral for intensity and silver for quieter phrases.
+The layout
 uses [Manrope ExtraBold](app/src/main/assets/fonts/Manrope-OFL.txt) under
 the SIL Open Font License.
 
@@ -77,14 +77,15 @@ boundary at a letter count and a millisecond offset from the word onset.
 The renderer interpolates between these points. Timings are hand estimates,
 so different releases and display latency may shift alignment.
 
-LyricFlow.kt derives the scroll, highlight and afterglow directly from
+LyricFlow.kt derives scrolling and highlighting directly from
 playback position. Pausing holds the same frame. Seeking reconstructs the
 frame immediately. The renderer doesn't need a microphone or live analysis.
 
 ## Instrumentals
 
-The phone and car show the equalizer only during vocal gaps of at least
-15 seconds. Shorter pauses hold the last sung line until it scrolls into
+The phone and car show the circular waveform only in vocal gaps of at least 15 seconds.
+Bass pulses expand the ring and the remaining frequencies shape its contours.
+Shorter pauses hold the last sung line until it scrolls into
 the next one. In this recording, the opening, the break at 1:16.769 and
 the outro qualify. The title and artist still appear during the opening.
 

@@ -27,10 +27,11 @@ def main():
         parser.error("Choose a new output directory outside the repository")
     module = runpy.run_path(str(analyzer))
     rate, hop, bands = (module[key] for key in ("RATE", "HOP", "BANDS"))
-    tags = json.loads(subprocess.check_output([
-        "ffprobe", "-v", "error", "-show_entries", "format_tags=title,artist,album",
+    probe = json.loads(subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_entries", "format_tags=title,artist,album:stream=index:stream_disposition=attached_pic",
         "-of", "json", str(source)
-    ])).get("format", {}).get("tags", {})
+    ]))
+    tags = probe.get("format", {}).get("tags", {})
     tags = {k.lower(): v for k, v in tags.items()}
     pcm = subprocess.check_output([
         "ffmpeg", "-nostdin", "-v", "error", "-i", str(source), "-map", "0:a:0",
@@ -46,6 +47,18 @@ def main():
                  album=tags.get("album", ""), duration_ms=round(len(samples) * 1000 / rate),
                  levels=args.id + ".levels", bands=bands, frame_ms=hop * 1000 // rate, lines=[])
     folder.mkdir(parents=True, exist_ok=False)
+    # Keep artwork in scratch only. The renderer needs just the chosen colors.
+    for stream in probe.get("streams", []):
+        if stream.get("disposition", {}).get("attached_pic"):
+            cover = folder / "cover.png"
+            result = subprocess.run([
+                "ffmpeg", "-nostdin", "-v", "error", "-i", str(source), "-map",
+                f"0:{stream['index']}", "-frames:v", "1", "-vf", "scale=512:-1", str(cover)
+            ])
+            if result.returncode == 0 and cover.is_file():
+                print(f"Review {cover} and set the song palette.")
+                break
+    score["palette"] = {}
     (folder / score["levels"]).write_bytes(data.tobytes())
     (folder / "song.json").write_text(json.dumps(score, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Prepared {score['duration_ms']} ms and {data.size} bytes in {folder}")
