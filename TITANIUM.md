@@ -64,11 +64,14 @@ frame immediately. The renderer doesn't need a microphone or live analysis.
 
 ## Instrumentals
 
-TitaniumBreaks.kt shows a mirrored spectrum in pauses of three seconds or
-longer. The title and artist stay visible during the opening. Three numbers
-replace the middle of the spectrum before the next vocal. Each number lasts
-one beat at 126 BPM. The last digit fades just before the vocal so
-the words are readable at their onset. The outro has no count-in.
+The phone and car show the equalizer only during vocal gaps of at least
+15 seconds. Shorter pauses hold the last sung line until it scrolls into
+the next one. In this recording, the opening, the break at 1:16.769 and
+the outro qualify. The title and artist still appear during the opening.
+
+Before vocals resume after a long gap, the center of the spectrum counts
+down **3 → 2 → 1**. Each number gets one second of playback time, ending
+exactly at the next vocal. The outro has no count-in.
 
 The bundled `titanium.levels` file contains 19 unsigned intensity values
 every 40 ms from 38 Hz to 7.7 kHz. Playback time selects the two nearest

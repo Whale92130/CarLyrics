@@ -91,13 +91,46 @@ class TitaniumFlowTest {
         assertEquals("TITANIUM", hook.words.last().text)
         assertTrue(lines.flatMap { it.words }.any { it.text == "BULLETPROOF" })
         val verse = lines.first { it.start > 78000 }
-        val gap = TitaniumBreaks.Gap(hook.end, verse.start)
-        assertNull(gap.number(78000))
-        assertEquals(3, gap.number(verse.start - 1300))
-        assertEquals(2, gap.number(verse.start - 780))
-        assertEquals(1, gap.number(verse.start - 320))
+        val gap = TitaniumBreaks.gaps.single { it.start == hook.end }
+        assertEquals(verse.start, gap.resume)
+        assertNull(gap.number(verse.start - 3001))
+        for (n in 3 downTo 1) {
+            val start = verse.start - n * 1000
+            assertEquals(n, gap.number(start))
+            assertEquals(n, gap.number(start + 999))
+        }
         assertNull(gap.number(verse.start))
-        assertNull(TitaniumBreaks.Gap(lines.last().end, null).number(244000))
+        assertNull(TitaniumBreaks.gaps.last().number(244000))
+    }
+
+    @Test fun onlyGapsOfAtLeastFifteenSecondsShowTheSpectrum() {
+        val short = TitaniumBreaks.Gap(1000, 15999)
+        assertFalse(short.hasSpectrum)
+        assertNull(short.number(15000))
+        assertTrue(TitaniumBreaks.Gap(1000, 16000).hasSpectrum)
+        assertEquals(
+            listOf(0 to 16450, 76769 to 92860, 230069 to 245134),
+            TitaniumBreaks.gaps.map { it.start to it.end }
+        )
+    }
+
+    @Test fun shortBreakKeepsTheSungLineVisible() {
+        val app: Application = RuntimeEnvironment.getApplication()
+        val flow = TitaniumFlow(app.assets)
+        val area = Rect(0, 0, 1000, 510)
+        // The 12.207 s gap after the last chorus used to clear the whole sheet.
+        fun center(ms: Long): Bitmap {
+            val image = Bitmap.createBitmap(area.width(), area.height(), Bitmap.Config.ARGB_8888)
+            image.eraseColor(TitaniumFlow.PAPER)
+            flow.draw(Canvas(image), area, ms)
+            return Bitmap.createBitmap(image, 0, 180, area.width(), 150)
+        }
+        val held = center(216000)
+        val blank = Bitmap.createBitmap(held.width, held.height, Bitmap.Config.ARGB_8888)
+        blank.eraseColor(TitaniumFlow.PAPER)
+        assertFalse(held.sameAs(blank))
+        assertTrue(held.sameAs(center(220000)))
+        assertTrue(held.sameAs(center(224000)))
     }
 
     @Test fun pausedClockSurvivesPeriodicRefreshWithStaleSpeed() {
@@ -135,7 +168,7 @@ class TitaniumFlowTest {
                 callback.onVisibleAreaChanged(Rect(0, 0, width, height))
                 assertTrue(LyricsDisplaySettings.shouldShowMediaControls())
                 val pixels = IntArray(width * height)
-                for (ms in listOf(3000L, 15800L, 20500L, 68130L, 78000L, 92000L, 240000L)) {
+                for (ms in listOf(3000L, 15800L, 20500L, 68130L, 78000L, 92000L, 220000L, 240000L)) {
                     MediaState.set(original.copy(playbackPositionMillis = ms, lyricsSavedOnDevice = true))
                     shadowOf(Looper.getMainLooper()).idle()
                     bitmap.getPixels(pixels, 0, width, 0, 0, width, height)

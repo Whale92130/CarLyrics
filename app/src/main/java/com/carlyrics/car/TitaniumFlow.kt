@@ -96,7 +96,7 @@ internal class TitaniumFlow(assets: AssetManager) {
         val row = rows[next].line
         val standalone = beginsSection(next)
         val arrive = ease(time, row.start - LEAD, TURN)
-        val closesSection = next == rows.lastIndex || beginsSection(next + 1)
+        val closesSection = TitaniumBreaks.afterLine[next].hasSpectrum
         val enter = if (standalone) ease(time, row.start - TitaniumBreaks.ENTER, TitaniumBreaks.ENTER) else 1f
         val leave = if (closesSection) ease(time, row.end, TitaniumBreaks.EXIT) else 0f
         val section = enter * (1 - leave)
@@ -110,7 +110,9 @@ internal class TitaniumFlow(assets: AssetManager) {
             if (abs(distance) >= 1.42f) continue
             val line = rows[index].line
             val approach = ease(time, line.start - 5100, 1300)
-            val release = 1 - ease(time, line.end + 3750, 1350)
+            // Keep the sung line in place through a short pause, then let it scroll away.
+            val releaseAt = maxOf(line.end + 3750, TitaniumBreaks.afterLine[index].end)
+            val release = 1 - ease(time, releaseAt, 1350)
             val opacity = approach * release * section
             if (opacity > 0) drawRow(rows[index], distance, time, opacity)
         }
@@ -126,7 +128,7 @@ internal class TitaniumFlow(assets: AssetManager) {
     }
 
     private fun beginsSection(index: Int) =
-        index == 0 || rows[index].line.start - rows[index - 1].line.end >= TitaniumBreaks.MIN_GAP
+        index == 0 || TitaniumBreaks.afterLine[index - 1].hasSpectrum
 
     private fun Canvas.drawRow(row: Row, distance: Float, time: Int, opacity: Float) {
         val focus = (1f - abs(distance)).coerceAtLeast(0f)
