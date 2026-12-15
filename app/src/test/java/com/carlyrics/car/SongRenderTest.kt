@@ -64,7 +64,14 @@ class SongRenderTest {
                     fun seek(ms: Long) {
                         MediaState.set(track.copy(playbackPositionMillis = ms))
                         looper.idle()
-                        assertEquals(LyricFlow.PAPER, bitmap.getPixel(0, 0))
+                        val spark = song.spark
+                        val window = spark?.windows?.firstOrNull { ms.toInt() in it }
+                        // Sample above the lyrics, clear of controls and feathered edges.
+                        val pixel = bitmap.getPixel(area.right - area.width() / 12, area.top)
+                        if (window == null) assertEquals(LyricFlow.PAPER, pixel)
+                        else if (ms in (window.first + 460)..(window.last - 640)) {
+                            assertEquals(spark.fill, pixel)
+                        }
                     }
                     if (output != null) {
                         exportVideo(bitmap, output, song.duration, ::seek)
@@ -73,7 +80,11 @@ class SongRenderTest {
                     val samples = listOf(score.lines.first(), score.lines[score.lines.size / 2], score.lines.last())
                     val times = samples.map { it.start + (it.end - it.start) / 2 } +
                         listOf(minOf(3000, score.lines.first().start / 2), song.duration.toInt() - 1)
-                    for (ms in times.distinct()) {
+                    val drops = song.spark?.windows.orEmpty().flatMap {
+                        listOf(it.first, it.first + 100, it.first + 1500, (it.first + it.last) / 2,
+                            it.last - 160, it.last + 1)
+                    }
+                    for (ms in (times + drops).distinct()) {
                         seek(ms.toLong())
                         System.getenv("FLOW_FRAMES")?.let { directory ->
                             val file = java.io.File(directory, "${song.id}-${area.width()}x${area.height()}-$ms.png")

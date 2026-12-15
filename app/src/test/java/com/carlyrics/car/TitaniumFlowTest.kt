@@ -78,6 +78,56 @@ class TitaniumFlowTest {
         assertFalse(titanium.matches(original.copy(durationMillis = null)))
     }
 
+    @Test fun matchedRecordingsAccountForKnownLeadingSilenceOnly() {
+        val house = catalog.songs.single { it.id == "rosa-walton-your-house" }
+        val track = original.copy(title = house.title, artist = "Rosa Walton, Hallie Coggins",
+            durationMillis = 246670L, playbackPositionMillis = 61452L)
+        assertSame(house, catalog.match(track))
+        assertSame(house, catalog.match(track.copy(artist = "Rosa Walton")))
+        assertNull(catalog.match(track.copy(title = house.title + " (Remix)")))
+        assertEquals(61680L, house.positionFor(track, 0L))
+        assertEquals(61452L, house.positionFor(track.copy(durationMillis = house.duration), 0L))
+        val shorter = original.copy(durationMillis = 244620L, playbackPositionMillis = 76255L)
+        assertEquals(76769L, titanium.positionFor(shorter, 0L))
+        assertEquals(76255L, titanium.positionFor(shorter.copy(durationMillis = 244000L), 0L))
+        assertNull(titanium.positionFor(shorter.copy(playbackPositionMillis = 244620L), 0L))
+    }
+
+    @Test fun sparkExpandsAndReturnsAtEveryMarkedDrop() {
+        val area = Rect(0, 0, 1000, 510)
+        val image = Bitmap.createBitmap(area.width(), area.height(), Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(image)
+        for (song in listOf(titanium, catalog.songs.single { it.id == "rosa-walton-your-house" })) {
+            val flow = requireNotNull(catalog.rendererFor(song))
+            val drop = requireNotNull(song.spark)
+            assertEquals(3, drop.windows.size)
+            fun frame(ms: Int) {
+                image.eraseColor(LyricFlow.PAPER)
+                flow.draw(canvas, area, ms.toLong())
+            }
+            for (window in drop.windows) {
+                frame(window.first)
+                assertEquals(LyricFlow.PAPER, image.getPixel(80, 0))
+                frame(window.first + 100)
+                val burst = image.copy(image.config!!, false)
+                // Halfway through the sweep the center has changed and the corners have not.
+                assertEquals(drop.fill, image.getPixel(500, 170))
+                assertEquals(LyricFlow.PAPER, image.getPixel(80, 0))
+                frame(window.first + 500)
+                assertEquals(drop.fill, image.getPixel(80, 0))
+                frame(window.last - 100)
+                assertEquals(drop.fill, image.getPixel(500, 170))
+                assertEquals(LyricFlow.PAPER, image.getPixel(80, 0))
+                frame(window.last + 1)
+                assertEquals(LyricFlow.PAPER, image.getPixel(80, 0))
+                frame(window.first + 100)
+                assertTrue(burst.sameAs(image))
+                burst.recycle()
+            }
+        }
+        image.recycle()
+    }
+
     @Test fun automaticSelectionUsesTheMediaClock() {
         fun position(track: TrackInfo?) = titanium.positionFor(track, 1000L)
         assertNull(position(null))
@@ -160,7 +210,7 @@ class TitaniumFlowTest {
         }
         val held = center(216000)
         val blank = Bitmap.createBitmap(held.width, held.height, Bitmap.Config.ARGB_8888)
-        blank.eraseColor(LyricFlow.PAPER)
+        blank.eraseColor(titanium.palette.getValue("ICE"))
         assertFalse(held.sameAs(blank))
         assertTrue(held.sameAs(center(220000)))
         assertTrue(held.sameAs(center(224000)))
@@ -187,13 +237,16 @@ class TitaniumFlowTest {
                 flow.draw(canvas, Rect(0, 0, w, h), ms)
                 image.getPixels(pixels, 0, w, 0, 0, w, h)
             }
+            fun visible(pixel: Int) = kotlin.math.abs(
+                android.graphics.Color.red(pixel) - android.graphics.Color.red(pixels[0])
+            ) > 52
             fun span(from: Float, to: Float): Float {
                 var left = w
                 var right = -1
                 for (y in (h * from).toInt() until (h * to).toInt()) {
                     for (x in 0 until w) {
                         // Ignore the near-black last pixels of the feathered edge.
-                        if (android.graphics.Color.red(pixels[y * w + x]) < 60) continue
+                        if (!visible(pixels[y * w + x])) continue
                         left = minOf(left, x)
                         right = maxOf(right, x)
                     }
@@ -210,11 +263,11 @@ class TitaniumFlowTest {
             frame(78000)
             // A circular spectrum scales with height, even on ultrawide hosts.
             val diameter = span(0f, 1f) * w
-            val lit = pixels.indices.filter { android.graphics.Color.red(pixels[it]) > 60 }
+            val lit = pixels.indices.filter { visible(pixels[it]) }
             val height = (lit.last() - lit.first()) / w
             assertTrue("Ring width at $w", diameter in h * .45f..h * .98f)
             assertTrue("Ring height at $w", height.toFloat() in h * .45f..h * .99f)
-            assertTrue("Ring center at $w", pixels[h / 2 * w + w / 2] == LyricFlow.PAPER)
+            assertTrue("Ring center at $w", pixels[h / 2 * w + w / 2] == titanium.palette.getValue("ICE"))
             image.recycle()
         }
     }
@@ -405,7 +458,9 @@ class TitaniumFlowTest {
                     durationMillis = song.duration, playbackPositionMillis = minOf(song.duration / 2, 68130L))
                 MediaState.set(alternate)
                 looper.idle()
-                assertEquals(LyricFlow.PAPER, bitmap.getPixel(0, 0))
+                if (song.id == "rosa-walton-your-house") {
+                    assertEquals(song.palette.getValue("SUN"), bitmap.getPixel(bitmap.width / 2, 0))
+                }
                 assertFalse(chorus.sameAs(bitmap))
                 seek(68130)
                 assertTrue(chorus.sameAs(bitmap))

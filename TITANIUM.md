@@ -11,7 +11,7 @@ and in the usual footer between them. The HUD is unchanged.
 
 The song match checks the title, artist credit and reported duration
 (4:03–4:07). The animation follows the player's playback position on
-pause, seek and replay. Other tracks, unavailable timing and the end of
+pause, seek and replay. Unmatched tracks, unavailable timing and the end of
 the recording restore the standard display. The animation runs until
 4:05.134 or the reported end, whichever comes first. No audio is bundled,
 captured or sent from the device.
@@ -64,8 +64,12 @@ first instrumental takes over at 1:16.769.
 Each word is drawn as a whole. A soft edge advances through the text using
 the font's measured glyph widths. The red and white *Nothing But the Beat* palette uses crimson for the title,
 coral for intensity and silver for quieter phrases.
-The layout
-uses [Manrope ExtraBold](app/src/main/assets/fonts/Manrope-OFL.txt) under
+At 1:16.769, 2:32.959 and 3:33.912, a silver rim leads a coral circle
+across the lyric area. The text and waveform switch to dark ink inside the
+circle, then return to their usual colors as it contracts. Only the first
+drop has a long enough vocal gap for the waveform.
+
+The layout uses [Manrope ExtraBold](app/src/main/assets/fonts/Manrope-OFL.txt) under
 the SIL Open Font License.
 
 ## Timing
@@ -75,7 +79,9 @@ album mix. Initial estimates from [LRCLIB](https://lrclib.net/api/get/370992)
 were adjusted by listening to the recording. Mark entries place a syllable
 boundary at a letter count and a millisecond offset from the word onset.
 The renderer interpolates between these points. Timings are hand estimates,
-so different releases and display latency may shift alignment.
+so different releases and display latency may shift alignment. For the
+verified 244.620-second copy, the player clock advances by 514 ms to
+account for missing leading silence.
 
 LyricFlow.kt derives scrolling and highlighting directly from
 playback position. Pausing holds the same frame. Seeking reconstructs the

@@ -49,7 +49,7 @@ internal class SongBreaks(score: SongScore, font: Typeface) {
         return u * u * (3 - 2 * u)
     }
 
-    fun draw(canvas: Canvas, time: Int, sceneWidth: Float) = with(canvas) {
+    fun draw(canvas: Canvas, time: Int, sceneWidth: Float, drop: Spark?) = with(canvas) {
         // A short intro still gets credits, without a countdown.
         if (!opening.hasSpectrum && time < opening.end) {
             credits(sceneWidth, ease((opening.end - time) / 210f))
@@ -69,7 +69,7 @@ internal class SongBreaks(score: SongScore, font: Typeface) {
             outro -> ease((ageMs - 5450) / 1600f)
             else -> 0f
         }
-        wave.draw(canvas, time, sceneWidth, enter * leave * (1f - .56f * card))
+        wave.draw(canvas, time, sceneWidth, enter * leave * (1f - .56f * card), drop != null)
         if (intro) credits(sceneWidth, ease(time / 600f) * card)
         if (outro) credits(sceneWidth, card * ease(left / 2900f))
         gap.number(time)?.let { n ->
@@ -77,7 +77,7 @@ internal class SongBreaks(score: SongScore, font: Typeface) {
             val arrival = ease(age / 86f)
             val exit = ease((age - DIGIT_MS + 100) / 100f)
             text.textSize = minOf(212f, sceneWidth * .32f)
-            text.color = SongScore.WHITE
+            text.color = drop?.emphasis ?: SongScore.WHITE
             text.alpha = (255 * arrival * (1 - exit)).toInt()
             drawText(n.toString(), 0f, text.textSize * .35f + 14 * (1 - arrival - exit), text)
         }

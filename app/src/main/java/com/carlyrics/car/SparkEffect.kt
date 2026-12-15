@@ -1,0 +1,105 @@
+package com.carlyrics.car
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import org.json.JSONObject
+
+/** Opt-in, hand-timed drops. Windows end on the release, after the disc has closed. */
+internal class Spark(json: JSONObject, palette: Map<String, Int>, duration: Long) {
+    val fill = palette.getValue(json.getString("fill"))
+    val rim = palette.getValue(json.getString("rim"))
+    val emphasis = Color.parseColor(json.getString("emphasis"))
+    val windows: List<IntRange>
+
+    init {
+        val cues = json.getJSONArray("windows_ms")
+        require(cues.length() > 0)
+        var previous = 0
+        windows = List(cues.length()) { index ->
+            val cue = cues.getJSONArray(index)
+            val start = cue.getInt(0)
+            val end = cue.getInt(1)
+            require(cue.length() == 2 && start >= previous && end <= duration && end - start >= 1100)
+            previous = end
+            start until end
+        }
+    }
+}
+
+/** The regular and recolored sheets share a clock and are clipped to the same lyric panel. */
+internal class SparkEffect(val colors: Spark) {
+    private val circle = Path()
+
+    inline fun draw(canvas: Canvas, time: Int, extent: Float, sheet: (Spark?) -> Unit) {
+        val window = colors.windows.firstOrNull { time in it }
+        if (window == null) {
+            sheet(null)
+            return
+        }
+        val age = time - window.first
+        val attack = (1f - age / 460f).coerceAtLeast(0f)
+        val release = (1f - (window.last - time + 1) / 640f).coerceAtLeast(0f)
+        val fraction = 1f - attack * attack - release * release
+        val radius = extent * fraction
+        if (fraction < 1f) {
+            if (age < 380) canvas.launch(age, extent, radius)
+            sheet(null)
+        }
+        if (fraction <= 0f) return
+        val layer = canvas.save()
+        if (fraction < 1f) {
+            circle.rewind()
+            circle.addCircle(0f, 0f, radius, Path.Direction.CW)
+            canvas.clipPath(circle)
+        }
+        canvas.drawColor(colors.fill)
+        sheet(colors)
+        canvas.restoreToCount(layer)
+    }
+
+    private fun ease(value: Float): Float {
+        val u = value.coerceIn(0f, 1f)
+        return u * u * (3 - 2 * u)
+    }
+
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val spark = Path()
+
+    // A narrow leading edge escapes the disc, then the fill catches up.
+    // Use media time alone so seeking or pausing never regenerates the sparks.
+    private fun Canvas.launch(age: Int, extent: Float, radius: Float) {
+        val t = age / 380f
+        val fade = ease(age / 35f) * (1f - ease((age - 95) / 265f))
+        val spread = extent * .21f * (1f - (1f - t) * (1f - t)) * (1f - t) * 2.6f
+        fun ring(offset: Float, thickness: Float, color: Int, opacity: Float) {
+            rim.style = Paint.Style.STROKE
+            rim.strokeWidth = thickness
+            rim.color = color
+            rim.alpha = (255 * fade * opacity).toInt()
+            drawCircle(0f, 0f, radius + offset, rim)
+        }
+        ring(spread, 2.2f, colors.rim, .82f)
+        ring(spread * .26f, 3f, colors.fill, .94f)
+        ring(1f, 6f * (1f - t), 0xfffffbd5.toInt(), .98f)
+        rim.style = Paint.Style.FILL
+        for (i in 0 until 26) {
+            val angle = i * 2.3999632f + .32f
+            val x = kotlin.math.cos(angle)
+            val y = kotlin.math.sin(angle)
+            val speed = ((i * 13 + 5) % 19) / 18f
+            val inner = radius + spread * (.34f + speed * .92f)
+            val outer = inner + spread * (.21f + .97f * speed)
+            val half = (1.15f + speed * 2.5f) * (1f - t)
+            spark.rewind()
+            spark.moveTo(x * inner - y * half, y * inner + x * half)
+            spark.lineTo(x * outer, y * outer)
+            spark.lineTo(x * inner + y * half, y * inner - x * half)
+            spark.close()
+            rim.color = if (i % 4 == 0) colors.rim else colors.fill
+            rim.alpha = (fade * 235).toInt()
+            drawPath(spark, rim)
+        }
+    }
+}

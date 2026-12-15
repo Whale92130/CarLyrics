@@ -1,0 +1,41 @@
+{
+  "id": "rosa-walton-your-house",
+  "title": "I Really Want to Stay at Your House",
+  "artist": "Rosa Walton & Hallie Coggins",
+  "artist_aliases": [
+    "Rosa Walton/Hallie Coggins",
+    "Rosa Walton"
+  ],
+  "duration_ms": 246898,
+  "trimmed_duration_ms": 246670,
+  "palette": {
+    "WHITE": "#E2F6FF",
+    "ICE": "#25CEFF",
+    "SUN": "#FCEE09",
+    "FIRE": "#FFE316",
+    "ROSE": "#FCEE09",
+    "VIOLET": "#60ACFF"
+  },
+  "spark": {
+    "fill": "SUN",
+    "rim": "ICE",
+    "emphasis": "#092467",
+    "windows_ms": [
+      [
+        61680,
+        92400
+      ],
+      [
+        130800,
+        161520
+      ],
+      [
+        211440,
+        242160
+      ]
+    ]
+  },
+  "levels": "rosa-walton-your-house.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

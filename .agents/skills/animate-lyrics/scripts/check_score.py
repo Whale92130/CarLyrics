@@ -35,6 +35,22 @@ def check(path):
     high = score.get("max_duration_ms", length + 2000)
     require(type(low) is int and type(high) is int and 0 < low <= length <= high,
             "Duration outside match bounds")
+    if "trimmed_duration_ms" in score:
+        trimmed = score["trimmed_duration_ms"]
+        require(type(trimmed) is int and low <= trimmed < length, "Invalid trimmed duration")
+    if "spark" in score:
+        spark = score["spark"]
+        require(isinstance(spark, dict) and spark.get("fill") in roles and spark.get("rim") in roles,
+                "Spark fill and rim must name palette roles")
+        require(re.fullmatch(r"#[0-9a-fA-F]{6}", spark.get("emphasis", "")), "Invalid Spark text color")
+        windows = spark.get("windows_ms")
+        require(isinstance(windows, list) and windows, "Spark requires drop timings")
+        previous = 0
+        for window in windows:
+            require(isinstance(window, list) and len(window) == 2 and all(type(t) is int for t in window)
+                    and previous <= window[0] <= window[1] - 1100 and window[1] <= length,
+                    "Spark windows must be ordered, non-overlapping and allow 460 ms in and 640 ms out")
+            previous = window[1]
     require(score["frame_ms"] == 40 and score["bands"] == 19, "Expected 19 bands every 40 ms")
     frames, remainder = divmod(length, 40)
     size = path.with_name(score["levels"]).stat().st_size
@@ -85,7 +101,8 @@ def install(path, replace):
     dest = root / "animations" / song["id"]
     require(not dest.exists() or replace, f"{dest} already exists. Use --replace to update it")
     keys = ("id", "title", "artist", "title_aliases", "artist_aliases", "duration_ms",
-            "min_duration_ms", "max_duration_ms", "palette", "levels", "bands", "frame_ms")
+            "min_duration_ms", "max_duration_ms", "trimmed_duration_ms", "palette",
+            "spark", "levels", "bands", "frame_ms")
     metadata = {k: song[k] for k in keys if k in song}
     cues = [json.dumps(line, ensure_ascii=False) for line in song["lines"]]
     dest.parent.mkdir(parents=True, exist_ok=True)

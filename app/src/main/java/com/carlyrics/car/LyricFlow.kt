@@ -29,11 +29,15 @@ internal class LyricFlow(assets: AssetManager, val score: SongScore) {
         typeface = Typeface.createFromAsset(assets, "fonts/Manrope-ExtraBold.ttf")
         textSize = 90f
     }
+    private val spark = score.song.spark?.let { SparkEffect(it) }
+    private val neutral = score.song.palette.getValue("WHITE")
     val breaks = SongBreaks(score, ink.typeface)
     // Draw in fractions of the viewport. Only the outer 3% feathers to the background.
-    private val mask = Paint().apply {
-        shader = LinearGradient(-.5f, 0f, -.5f + EDGE, 0f, PAPER, PAPER and 0xffffff, Shader.TileMode.CLAMP)
+    private fun edgeMask(color: Int) = Paint().apply {
+        shader = LinearGradient(-.5f, 0f, -.5f + EDGE, 0f, color, color and 0xffffff, Shader.TileMode.CLAMP)
     }
+    private val mask = edgeMask(PAPER)
+    private val dropMask = spark?.let { edgeMask(it.colors.fill) } ?: mask
     private val shift = Matrix()
     private val brushes = mutableMapOf<Int, LinearGradient>()
 
@@ -97,6 +101,17 @@ internal class LyricFlow(assets: AssetManager, val score: SongScore) {
         val available = width * (1f - 2f * EDGE)
         scale(unit, unit)
         val time = ms.toInt()
+        if (spark == null) {
+            drawSheet(time, width, available, null)
+        } else {
+            spark.draw(this, time, kotlin.math.hypot(width / 2, SCENE_HEIGHT / 2)) { drop ->
+                drawSheet(time, width, available, drop)
+            }
+        }
+        restoreToCount(saved)
+    }
+
+    private fun Canvas.drawSheet(time: Int, width: Float, available: Float, drop: Spark?) {
         val next = rows.indexOfLast { it.line.start <= time + LEAD }.coerceAtLeast(0)
         val row = rows[next].line
         val standalone = beginsSection(next)
@@ -119,27 +134,28 @@ internal class LyricFlow(assets: AssetManager, val score: SongScore) {
             val releaseAt = maxOf(line.end + 3750, breaks.afterLine[index].end)
             val release = 1 - ease(time, releaseAt, 1350)
             val opacity = approach * release * section
-            if (opacity > 0) drawRow(rows[index], distance, time, opacity, available)
+            if (opacity > 0) drawRow(rows[index], distance, time, opacity, available, drop)
         }
         restoreToCount(sheet)
+        val edgePaint = if (drop != null) dropMask else mask
         val edges = save()
         scale(width, 1f)
-        drawRect(-.5f, -255f, -.5f + EDGE, 255f, mask)
+        drawRect(-.5f, -255f, -.5f + EDGE, 255f, edgePaint)
         scale(-1f, 1f)
-        drawRect(-.5f, -255f, -.5f + EDGE, 255f, mask)
+        drawRect(-.5f, -255f, -.5f + EDGE, 255f, edgePaint)
         restoreToCount(edges)
-        breaks.draw(this, time, width)
-        restoreToCount(saved)
+        breaks.draw(this, time, width, drop)
     }
 
     private fun beginsSection(index: Int) =
         index == 0 || breaks.afterLine[index - 1].hasSpectrum
 
-    private fun Canvas.drawRow(row: Row, distance: Float, time: Int, opacity: Float, available: Float) {
+    private fun Canvas.drawRow(row: Row, distance: Float, time: Int, opacity: Float, available: Float, drop: Spark?) {
+        val inverted = drop != null
         val focus = (1f - abs(distance)).coerceIn(0f, 1f)
         val visible = opacity * ((1.25f - abs(distance)) / .25f).coerceIn(0f, 1f)
-        val base = visible * (.31f + .34f * focus)
-        val sung = visible * (.29f + .71f * focus)
+        val base = visible * (if (inverted) .43f + .23f * focus else .31f + .34f * focus)
+        val sung = visible * (if (inverted) .50f + .50f * focus else .29f + .71f * focus)
         // Fit the whole preview and grow it into place as it becomes the active line.
         // Glyphs scale uniformly. A line that already fits needs no horizontal travel.
         val preview = min(1.16f, available / row.width)
@@ -154,9 +170,14 @@ internal class LyricFlow(assets: AssetManager, val score: SongScore) {
         scale(size, size)
         for (token in row.tokens) {
             val word = token.word
+            val color = when {
+                drop == null -> word.color
+                word.color == neutral -> android.graphics.Color.BLACK
+                else -> drop.emphasis
+            }
             val cursor = word.cursor(time)
             if (cursor < word.text.length) {
-                ink.color = UNSUNG
+                ink.color = drop?.emphasis ?: UNSUNG
                 ink.alpha = (255 * base).toInt()
                 drawText(word.text, token.left, 0f, ink)
             }
@@ -168,16 +189,16 @@ internal class LyricFlow(assets: AssetManager, val score: SongScore) {
                 val i = cursor.toInt()
                 val stops = token.stops
                 val position = stops[i] + (stops[i + 1] - stops[i]) * (cursor - i)
-                val brush = brushes.getOrPut(word.color) {
-                    LinearGradient(-10f, 0f, 10f, 0f, word.color, word.color and 0xffffff, Shader.TileMode.CLAMP)
+                val brush = brushes.getOrPut(color) {
+                    LinearGradient(-10f, 0f, 10f, 0f, color, color and 0xffffff, Shader.TileMode.CLAMP)
                 }
                 shift.setTranslate(token.left + position, 0f)
                 brush.setLocalMatrix(shift)
                 ink.shader = brush
             }
-            ink.color = word.color
+            ink.color = color
             val age = time - word.end
-            val rest = 1 - .22f * ease(age, 120, 520) * focus
+            val rest = if (inverted) 1f else 1 - .22f * ease(age, 120, 520) * focus
             ink.alpha = (255 * sung * rest).toInt()
             drawText(word.text, token.left, 0f, ink)
             ink.shader = null

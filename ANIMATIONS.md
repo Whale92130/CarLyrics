@@ -18,13 +18,28 @@ python3 "$skill/prepare.py" /path/to/recording.mp3 --id artist-title-mix --outpu
 Choose a palette from the recording’s artwork and related visual references. The optional
 `palette` object in `song.json` overrides any of the six named cue colors with opaque
 `#RRGGBB` values. ICE and SUN also color the two sides of the circular waveform.
-The waveform follows the recording’s bass and frequency bands behind the lyrics
-and brightens during breaks of 15 seconds or longer. Older songs retain default
+The waveform follows the bass and frequency bands only during vocal gaps of
+at least 15 seconds. Shorter pauses hold the last sung line. Older songs retain default
 colors for unspecified roles. For example, a yellow and blue soundtrack can use
 
 ```json
 {"palette":{"WHITE":"#E2F6FF","ICE":"#25CEFF","SUN":"#FCEE09","ROSE":"#FCEE09","VIOLET":"#60ACFF","FIRE":"#FFE316"}}
 ```
+
+For a strong beat drop, the optional `spark` object defines a bright circular
+fill, a leading rim and a dark emphasis color for lyrics inside the circle.
+Each `windows_ms` pair runs from the bass impact to the musical release in
+milliseconds. Allow 460 ms for expansion and 640 ms for contraction. Leave
+out `spark` for ordinary songs. The first drop in *I Really Want to Stay at Your House* uses
+
+```json
+{"spark":{"fill":"SUN","rim":"ICE","emphasis":"#092467","windows_ms":[[61680,92400]]}}
+```
+
+If a verified copy differs only by missing silence at the start, set
+`trimmed_duration_ms` to its exact duration. Only that reported duration
+advances the lyric clock by the difference. Check the audio at the start,
+middle and end before enabling this adjustment.
 
 Review the generated /tmp/my-song/song.json and fill in the lines array. Each line has non-overlapping words with absolute integer start and end milliseconds. Use an optional pan window inside the line. Each mark gives a Unicode character count and a millisecond offset from the word's onset. The last syllable ends at the word's end. A short example follows.
 
