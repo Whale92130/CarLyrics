@@ -10,6 +10,9 @@ import android.widget.Button
 import android.widget.SeekBar
 import android.widget.Spinner
 import com.carlyrics.car.AnimationCatalog
+import com.carlyrics.car.LyricsDisplaySettings
+import androidx.core.view.descendants
+import android.view.ViewGroup
 import androidx.appcompat.widget.SwitchCompat
 import com.carlyrics.media.MediaState
 import com.carlyrics.media.TrackInfo
@@ -27,6 +30,35 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], application = Application::class, qualifiers = "w390dp-h844dp-night")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AnimationPreviewTest {
+    private fun awaitSong(panel: AnimationPreviewView, id: String) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (panel.flow?.score?.song?.id != id && System.nanoTime() < deadline) {
+            Thread.sleep(5)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        assertEquals(id, panel.flow?.score?.song?.id)
+    }
+
+    @Test fun phoneToggleUpdatesTheSavedCarSetting() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java)
+        LyricsDisplaySettings.initialize(controller.get().application)
+        val screen = controller.setup().get()
+        try {
+            val root = screen.findViewById<ViewGroup>(android.R.id.content)
+            val toggle = root.descendants.filterIsInstance<SwitchCompat>()
+                .single { it.text == screen.getString(R.string.high_frame_rate) }
+            assertFalse(toggle.isChecked)
+            toggle.performClick()
+            LyricsDisplaySettings.initialize(screen)
+            assertEquals(60, LyricsDisplaySettings.targetFps)
+            LyricsDisplaySettings.setHighFrameRateEnabled(false)
+            assertFalse(toggle.isChecked)
+        } finally {
+            LyricsDisplaySettings.setHighFrameRateEnabled(false)
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test fun pickerAndLivePlaybackUseEachSongsOwnData() {
         MediaState.set(null)
         val controller = Robolectric.buildActivity(AnimationPreviewActivity::class.java).setup()
@@ -41,7 +73,7 @@ class AnimationPreviewTest {
             for ((i, song) in catalog.songs.withIndex()) {
                 picker.setSelection(i)
                 main.idleFor(100, TimeUnit.MILLISECONDS)
-                assertEquals(song.id, panel.flow?.score?.song?.id)
+                awaitSong(panel, song.id)
                 assertEquals(song.duration.toInt(), seek.max)
             }
             screen.findViewById<SwitchCompat>(R.id.preview_follow).performClick()
@@ -49,7 +81,7 @@ class AnimationPreviewTest {
                 MediaState.set(TrackInfo(song.title, song.artist, null, song.duration,
                     playbackPositionMillis = 0L, playbackSpeed = 0f, playbackUpdatedAtElapsedMillis = 0L))
                 main.idle()
-                assertEquals(song.id, panel.flow?.score?.song?.id)
+                awaitSong(panel, song.id)
                 assertEquals(song.duration.toInt(), seek.max)
                 assertEquals(0L, panel.position)
             }
@@ -69,6 +101,8 @@ class AnimationPreviewTest {
             val play = screen.findViewById<Button>(R.id.preview_play)
             val seek = screen.findViewById<SeekBar>(R.id.preview_seek)
             val follow = screen.findViewById<SwitchCompat>(R.id.preview_follow)
+            val firstId = AnimationCatalog(screen.assets).songs.first().id
+            awaitSong(panel, firstId)
             looper.idleFor(300, TimeUnit.MILLISECONDS)
             assertTrue(seek.progress > 0)
             play.performClick()
@@ -85,6 +119,7 @@ class AnimationPreviewTest {
                 playbackPositionMillis = 68130L, playbackSpeed = 1f, playbackUpdatedAtElapsedMillis = 0L)
             MediaState.set(track)
             looper.idle()
+            awaitSong(panel, "titanium")
             assertEquals(View.VISIBLE, panel.visibility)
             assertFalse(seek.isEnabled)
             assertEquals(68130L, panel.position)
@@ -100,6 +135,7 @@ class AnimationPreviewTest {
             MediaState.set(track.copy(title = "Other"))
             assertEquals(View.GONE, panel.visibility)
             follow.performClick()
+            awaitSong(panel, firstId)
             assertTrue(seek.isEnabled)
             assertEquals(paused, panel.position)
             play.performClick()

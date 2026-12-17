@@ -30,15 +30,22 @@ import org.robolectric.annotation.GraphicsMode
 class SongRenderTest {
     @Test fun renderOnCarHost() {
         val host = TestCarContext.createCarContext(RuntimeEnvironment.getApplication())
+        LyricsDisplaySettings.initialize(host)
+        LyricsDisplaySettings.setHighFrameRateEnabled(System.getenv("FLOW_FPS") == "60")
         val catalog = AnimationCatalog(host.assets)
         val output = System.getenv("FLOW_VIDEO")
         val selected = System.getenv("FLOW_SONG")
         if (output != null) require(!selected.isNullOrEmpty()) { "Set FLOW_SONG to a catalog ID" }
         val songs = if (selected == null) catalog.songs else listOf(catalog.songs.single { it.id == selected })
         check(songs.isNotEmpty())
-        LyricsScreen(host).onGetTemplate()
+        LyricsScreen(host, android.os.Handler(Looper.getMainLooper())).onGetTemplate()
         val callback = host.getCarService(TestAppManager::class.java).surfaceCallback as LyricsSurfaceCallback
-        val dimensions = if (output != null) listOf(Triple(1024, 576, Rect(0, 0, 1024, 576))) else listOf(
+        val videoHeight = (System.getenv("FLOW_HEIGHT") ?: "576").toInt()
+        require(videoHeight == 576 || videoHeight == 1080)
+        val videoWidth = videoHeight * 16 / 9
+        val dimensions = if (output != null) listOf(
+            Triple(videoWidth, videoHeight, Rect(0, 0, videoWidth, videoHeight))
+        ) else listOf(
             Triple(800, 360, Rect(0, 0, 800, 360)),
             Triple(1440, 540, Rect(0, 0, 1440, 540)),
             Triple(1280, 480, Rect(0, 0, 1280, 480)),
@@ -144,7 +151,8 @@ class SongRenderTest {
 
     // Optional offline capture. The host displays ARGB_8888 as BGRA bytes in native memory.
     private fun exportVideo(bitmap: Bitmap, output: String, duration: Long, seek: (Long) -> Unit) {
-        val fps = 30
+        val fps = (System.getenv("FLOW_FPS") ?: "30").toInt()
+        require(fps == 30 || fps == 60)
         val encoder = ProcessBuilder(
             "ffmpeg", "-loglevel", "error", "-n", "-f", "rawvideo", "-pix_fmt", "bgra",
             "-s", "${bitmap.width}x${bitmap.height}", "-r", "$fps", "-i", "pipe:0",

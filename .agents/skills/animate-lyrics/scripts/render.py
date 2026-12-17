@@ -1,5 +1,6 @@
 """Render one installed animation through the simulated Android car screen and mux its audio."""
 import argparse
+from fractions import Fraction
 import json
 import os
 from pathlib import Path
@@ -22,6 +23,8 @@ def main():
     parser.add_argument("id")
     parser.add_argument("audio", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--fps", type=int, choices=(30, 60), default=30)
+    parser.add_argument("--height", type=int, choices=(576, 1080), default=576)
     parser.add_argument("--offline", action="store_true", help="Use cached Gradle dependencies")
     parser.add_argument("--init-script", type=Path, help="Optional local Gradle configuration")
     args = parser.parse_args()
@@ -46,7 +49,8 @@ def main():
             cmd.append("--offline")
         if args.init_script:
             cmd.extend(["--init-script", str(args.init_script)])
-        subprocess.run(cmd, env=dict(os.environ, FLOW_VIDEO=str(silent), FLOW_SONG=args.id), check=True)
+        subprocess.run(cmd, env=dict(os.environ, FLOW_VIDEO=str(silent), FLOW_SONG=args.id,
+                                     FLOW_FPS=str(args.fps), FLOW_HEIGHT=str(args.height)), check=True)
         if abs(probe(silent).get("video", -1) - expected) > .05:
             parser.error("Renderer produced an unexpected video duration")
         subprocess.run(["ffmpeg", "-loglevel", "error", "-nostdin", "-n", "-i", str(silent),
@@ -55,7 +59,14 @@ def main():
         durations = probe(output)
         if any(abs(durations.get(k, -1) - expected) > .25 for k in ("audio", "video")):
             parser.error("Export duration check failed")
-        print(output, durations)
+        stream = json.loads(subprocess.check_output([
+            "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+            "stream=avg_frame_rate,width,height", "-of", "json", str(output)
+        ]))["streams"][0]
+        if (Fraction(stream["avg_frame_rate"]) != args.fps or stream["height"] != args.height
+                or stream["width"] != args.height * 16 // 9):
+            parser.error("Export frame rate or resolution check failed")
+        print(output, durations, stream)
 
 
 if __name__ == "__main__":

@@ -279,7 +279,7 @@ class TitaniumFlowTest {
         LyricsDisplaySettings.setMeasuredSurfaceSize(1024, 576)
         assertFalse(LyricsDisplaySettings.shouldShowMediaControls())
         val host = TestCarContext.createCarContext(RuntimeEnvironment.getApplication())
-        LyricsScreen(host).onGetTemplate()
+        LyricsScreen(host, android.os.Handler(Looper.getMainLooper())).onGetTemplate()
         val callback = host.getCarService(TestAppManager::class.java).surfaceCallback as LyricsSurfaceCallback
         for ((width, height, area) in listOf(
             Triple(1440, 540, Rect(0, 0, 1440, 540)),
@@ -311,10 +311,20 @@ class TitaniumFlowTest {
                     var controls = 0
                     val rail = 8 + (area.height() * .155f).toInt() + 3
                     var footer = 0
+                    if (area.top > 0) {
+                        val topColor = when (ms) {
+                            78000L, 220000L -> titanium.palette.getValue("ICE")
+                            else -> LyricFlow.PAPER
+                        }
+                        for (y in 0 until area.top) for (x in area.left until area.right) {
+                            assertEquals(topColor, pixels[y * width + x])
+                        }
+                    }
                     for (i in pixels.indices) {
                         if (pixels[i] == LyricFlow.PAPER) continue
                         val x = i % width
                         val y = i / width
+                        if (y < area.top && x in area.left until area.right) continue
                         assertTrue("Overflow at $x,$y at $ms", area.contains(x, y))
                         when {
                             y > area.bottom - 15 -> Unit // progress
@@ -359,7 +369,7 @@ class TitaniumFlowTest {
         }
         val container = SurfaceContainer(surface, 800, 360, 160)
         val looper = shadowOf(Looper.getMainLooper())
-        var callback = LyricsSurfaceCallback(host)
+        var callback = LyricsSurfaceCallback(host, android.os.Handler(Looper.getMainLooper()))
         // Compare within a steady color field so the wipe itself cannot recolor the bar.
         val paused = original.copy(playbackPositionMillis = 78000L)
         val other = paused.copy(title = "Test track", playbackPositionMillis = 950L,
@@ -405,7 +415,7 @@ class TitaniumFlowTest {
             assertEquals(-100L, CarLyricOffsets(host).read(other))
 
             callback.onSurfaceDestroyed(container)
-            callback = LyricsSurfaceCallback(host)
+            callback = LyricsSurfaceCallback(host, android.os.Handler(Looper.getMainLooper()))
             callback.onSurfaceAvailable(container)
             select(paused)
             assertTrue(reference.sameAs(panel()))
@@ -452,7 +462,7 @@ class TitaniumFlowTest {
 
     @Test fun renderOnCarHost() {
         val host = TestCarContext.createCarContext(RuntimeEnvironment.getApplication())
-        LyricsScreen(host).onGetTemplate()
+        LyricsScreen(host, android.os.Handler(Looper.getMainLooper())).onGetTemplate()
         val callback = host.getCarService(TestAppManager::class.java).surfaceCallback as LyricsSurfaceCallback
         val bitmap = Bitmap.createBitmap(1024, 576, Bitmap.Config.ARGB_8888)
         val target = Canvas(bitmap)

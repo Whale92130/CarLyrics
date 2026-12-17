@@ -19,12 +19,14 @@ internal class CircularWave(score: SongScore) {
     private val dy = FloatArray(count) { sin(2 * PI * it / count).toFloat() }
     private val energy = FloatArray(BANDS)
     private val path = Path()
+    private val echoPath = Path()
+    private var builtAt = Int.MIN_VALUE
     private fun gradient(a: Int, b: Int) = SweepGradient(0f, 0f, intArrayOf(a, b, b, a, a), null)
     private val normal = gradient(score.song.palette.getValue("ICE"), score.song.palette.getValue("SUN"))
     private val contrast = score.song.spark?.let { gradient(it.emphasis, LyricFlow.PAPER) }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
-    private fun contour(ms: Int, echo: Boolean) {
+    private fun contour(path: Path, ms: Int, echo: Boolean) {
         val index = (ms / SAMPLE_MS * BANDS).coerceAtMost(levels.size - BANDS)
         val next = minOf(index + BANDS, levels.size - BANDS)
         val mix = ms % SAMPLE_MS / SAMPLE_MS.toFloat()
@@ -54,17 +56,21 @@ internal class CircularWave(score: SongScore) {
     }
 
     fun draw(canvas: Canvas, time: Int, width: Float, opacity: Float, inverted: Boolean) = with(canvas) {
-        if (opacity <= 0f) return@with
+        if (opacity * 255 < 1f) return@with
+        // The two palettes of a Spark wipe share identical geometry.
+        if (time != builtAt) {
+            contour(echoPath, (time - 95).coerceAtLeast(0), true)
+            contour(path, time, false)
+            builtAt = time
+        }
         stroke.shader = if (inverted) contrast else normal
         val saved = save()
         val scale = minOf(1f, width / 510f)
         scale(scale, scale)
         rotate(-34f + (time % 60000) * .006f)
-        contour((time - 95).coerceAtLeast(0), true)
         stroke.strokeWidth = 2.3f
         stroke.alpha = (opacity * 142).toInt()
-        drawPath(path, stroke)
-        contour(time, false)
+        drawPath(echoPath, stroke)
         // Soft outer light without a per-frame blur or offscreen bitmap.
         stroke.strokeWidth = 26f
         stroke.alpha = (opacity * 16).toInt()

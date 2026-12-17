@@ -28,6 +28,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.view.isNotEmpty
+import com.carlyrics.car.LyricsDisplaySettings
 import com.carlyrics.lyrics.CachedLyricsEntry
 import com.carlyrics.lyrics.CurrentLyric
 import com.carlyrics.lyrics.LrcLibClient
@@ -70,6 +71,12 @@ class MainActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences(PREFS_NAME, MODE_PRIVATE) }
     private var importJob: Future<*>? = null
+    private var listJob: Future<*>? = null
+    private var listGeneration = 0
+    private var frameRateSwitch: SwitchCompat? = null
+    private val displayListener = LyricsDisplaySettings.Listener {
+        runOnUiThread { frameRateSwitch?.isChecked = LyricsDisplaySettings.highFrameRate }
+    }
     private var lyricSearchJob: Future<*>? = null
     private var listSearchText: String = ""
     private var showingDetail = false
@@ -111,10 +118,10 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         )
-        showList()
     }
 
     override fun onDestroy() {
+        listJob?.cancel(true)
         cancelImport()
         cancelLyricsSearch()
         stopShareStatusUpdates()
@@ -125,14 +132,19 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (!showingDetail) showList()
+        LyricsDisplaySettings.observe(displayListener)
+    }
+
+    override fun onPause() {
+        LyricsDisplaySettings.stopObserving(displayListener)
+        frameRateSwitch = null
+        super.onPause()
     }
 
     private fun showList() {
         showingDetail = false
         cancelLyricsSearch()
         stopShareStatusUpdates()
-        val entries = lyricsCache.listEntries()
-            .filter { entry -> entry.state is LyricsState.Found }
 
         val root = rootLayout()
         root.addView(
@@ -169,6 +181,28 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(displays, horizontalMarginParams(topMarginDp = 0, bottomMarginDp = 10))
 
+        val frameRate = SwitchCompat(this).apply {
+            setText(R.string.high_frame_rate)
+            minHeight = 48.dp()
+            isChecked = LyricsDisplaySettings.highFrameRate
+            setOnCheckedChangeListener { _, enabled ->
+                LyricsDisplaySettings.setHighFrameRateEnabled(enabled)
+            }
+        }
+        frameRateSwitch = frameRate
+        root.addView(frameRate, horizontalMarginParams(topMarginDp = 0, bottomMarginDp = 10))
+        setContentView(root)
+        val generation = ++listGeneration
+        listJob?.cancel(false)
+        listJob = importExecutor.submit {
+            val entries = lyricsCache.listEntries().filter { it.state is LyricsState.Found }
+            mainHandler.post {
+                if (!isDestroyed && generation == listGeneration && !showingDetail) populateList(root, entries)
+            }
+        }
+    }
+
+    private fun populateList(root: LinearLayout, entries: List<CachedLyricsEntry>) {
         if (entries.isEmpty()) {
             root.addView(
                 storageSummary(entries, entries),
@@ -229,8 +263,6 @@ class MainActivity : AppCompatActivity() {
             }
             root.addView(scrollView, weightedContentParams())
         }
-
-        setContentView(root)
     }
 
     private fun notificationPermissionButtonText(): String =

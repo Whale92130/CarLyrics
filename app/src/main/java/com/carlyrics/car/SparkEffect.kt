@@ -77,6 +77,9 @@ internal class SparkEffect(val colors: Spark) {
 
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG)
     private val spark = Path()
+    private val rayX = FloatArray(26) { kotlin.math.cos(it * 2.3999632f + .32f) }
+    private val rayY = FloatArray(26) { kotlin.math.sin(it * 2.3999632f + .32f) }
+    private val speeds = FloatArray(26) { ((it * 13 + 5) % 19) / 18f }
 
     // A narrow leading edge escapes the disc, then the fill catches up.
     // Use media time alone so seeking or pausing never regenerates the sparks.
@@ -95,11 +98,10 @@ internal class SparkEffect(val colors: Spark) {
         ring(spread * .26f, 3f, colors.fill, .94f)
         ring(1f, 6f * (1f - t), 0xfffffbd5.toInt(), .98f)
         rim.style = Paint.Style.FILL
-        for (i in 0 until 26) {
-            val angle = i * 2.3999632f + .32f
-            val x = kotlin.math.cos(angle)
-            val y = kotlin.math.sin(angle)
-            val speed = ((i * 13 + 5) % 19) / 18f
+        for (i in rayX.indices) {
+            val x = rayX[i]
+            val y = rayY[i]
+            val speed = speeds[i]
             val inner = radius + spread * (.34f + speed * .92f)
             val outer = inner + spread * (.21f + .97f * speed)
             val half = (1.15f + speed * 2.5f) * (1f - t)

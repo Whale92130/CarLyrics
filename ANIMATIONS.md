@@ -69,6 +69,14 @@ python3 "$skill/render.py" artist-title-mix /path/to/recording.mp3 /tmp/my-song/
 
 Omit --install for validation alone. Use --replace only when intentionally updating a song. For retiming, combine the installed track.json fields with the array from lines.json under the key lines, and put the existing levels file alongside that working song.json.
 
+## Frame rate and diagnostics
+
+**60 FPS animations** appears on the phone home screen and in the Android Auto menu. It defaults to off (30 FPS). The setting is shared and saved on the phone. Active animation uses the chosen target, still sections can run at 10 FPS, and paused animation stops requesting frames. If the car renderer repeatedly overruns its 60 FPS budget, it targets 30 FPS for three seconds and then tries again. Playback time drives every frame, including after a seek.
+
+While parked, long-press the status below **Follow music player** on the phone to open Android Auto diagnostics. The overlay shows submitted frames per second, target, average and longest frame time including surface waits, skipped deadlines, Java heap use, rendering mode, stage, position and offset. The head unit may display fewer frames. Software rendering is the default. The experimental GPU option takes effect on the next car connection. A hardware lock failure falls back to software. Turn both options off for reference captures.
+
+The MP4 exporter defaults to 1024 × 576 at 30 FPS independently of the app preference. Add `--fps 60` or `--height 1080` (1920 × 1080), or both. Export renders each timestamp even when production takes longer than playback.
+
 ## How playback works
 
 Each folder in [animations](app/src/main/assets/animations) holds track.json, lines.json and one .levels file. The catalog reads the metadata first and loads the selected score and spectrum on demand. Additions need a new app build. Neither Kotlin edits nor a server are required for another song.

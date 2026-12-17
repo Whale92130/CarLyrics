@@ -10,7 +10,10 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
+import android.view.Surface
+import java.util.concurrent.atomic.AtomicBoolean
 import android.os.SystemClock
 import android.util.Log
 import androidx.car.app.SurfaceCallback
@@ -25,6 +28,11 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
+// The worker lives for the process, holds no Context and sleeps when no surface is active.
+internal object CarRenderThread {
+    val handler by lazy { Handler(HandlerThread("LyricsRenderer").apply { start() }.looper) }
+}
+
 /**
  * Draws the current LRCLIB lyric line onto the
  * [NavigationTemplate][androidx.car.app.navigation.model.NavigationTemplate] map surface.
@@ -32,7 +40,10 @@ import kotlin.math.sqrt
  * The text is dynamically sized so the current lyric stays within two lines
  * without being clipped by the surface edges.
  */
-class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
+class LyricsSurfaceCallback(
+    context: Context,
+    private val worker: Handler = CarRenderThread.handler
+) : SurfaceCallback {
 
     private var surfaceContainer: SurfaceContainer? = null
     private var visibleArea: Rect? = null
@@ -44,6 +55,16 @@ class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
     private var lyricTapBounds: RectF? = null
     private var getMarriedButtonBounds: RectF? = null
     private var dismissedGetMarriedTrackKey: String? = null
+    private val contentArea = Rect()
+    private val stableContent = Rect()
+    private val lyricsArea = Rect()
+    private val backdrop = Rect()
+    private val timingFooter = Rect()
+    private val iconPath = Path()
+    private val controlsArea = Rect()
+    private var controlsShown = false
+    private var timingShown = false
+    private var timingLabelBounds = RectF()
     private val transportButtons = mutableListOf<TransportButton>()
 
     private val catalog by lazy { AnimationCatalog(context.assets) }
@@ -63,7 +84,25 @@ class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
     }
     private var drawingAnimation = false
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val pacer = FramePacer()
+    private var stats: RenderStats? = null
+    private var hardware = false
+    private var failedFrames = 0
+    private var stationary = false
+    private val pending = AtomicBoolean()
+    private val redraw = Runnable {
+        pending.set(false)
+        render()
+    }
+
+    private fun requestRender() {
+        if (pending.compareAndSet(false, true)) worker.post(redraw)
+    }
+
+    private fun dispatch(action: () -> Unit) {
+        if (Looper.myLooper() === worker.looper) action() else worker.post { action() }
+    }
+
     private val timingZone = RectF()
     private var timingVisible = false
     private val hideTiming = Runnable {
@@ -73,71 +112,78 @@ class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
 
     private fun showTiming() {
         timingVisible = true
-        mainHandler.removeCallbacks(hideTiming)
-        mainHandler.postDelayed(hideTiming, 5000L)
+        worker.removeCallbacks(hideTiming)
+        worker.postDelayed(hideTiming, 5000L)
     }
 
-    private val ticker = object : Runnable {
-        override fun run() {
-            render()
-            updateTicker()
-        }
+    private val ticker = Runnable {
+        if (!pending.get()) render(scheduled = true)
     }
-    private val trackListener = MediaState.Listener {
-        mainHandler.post {
-            render()
-            updateTicker()
-        }
-    }
-    private val settingsListener = LyricsDisplaySettings.Listener {
-        mainHandler.post {
-            render()
-            updateTicker()
-        }
-    }
+    private val trackListener = MediaState.Listener { requestRender() }
+    private val settingsListener = LyricsDisplaySettings.Listener { requestRender() }
 
     override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
-        Log.d(TAG, "onSurfaceAvailable ${surfaceContainer.width}x${surfaceContainer.height}")
-        this.surfaceContainer = surfaceContainer
-        LyricsDisplaySettings.setMeasuredSurfaceSize(
-            surfaceContainer.width,
-            surfaceContainer.height
-        )
-        MediaState.observe(trackListener)
-        LyricsDisplaySettings.observe(settingsListener)
-        render()
-        updateTicker()
+        LyricsDisplaySettings.setMeasuredSurfaceSize(surfaceContainer.width, surfaceContainer.height)
+        dispatch {
+            val previous = this.surfaceContainer
+            if (previous == null) {
+                hardware = LyricsDisplaySettings.hardwareCanvas
+                MediaState.observe(trackListener)
+                LyricsDisplaySettings.observe(settingsListener)
+            } else if (previous.surface !== surfaceContainer.surface) {
+                previous.surface?.release()
+            }
+            this.surfaceContainer = surfaceContainer
+            failedFrames = 0
+            requestRender()
+        }
     }
 
     override fun onVisibleAreaChanged(visibleArea: Rect) {
-        this.visibleArea = visibleArea
-        render()
+        val bounds = Rect(visibleArea)
+        dispatch {
+            this.visibleArea = bounds
+            requestRender()
+        }
     }
 
     override fun onStableAreaChanged(stableArea: Rect) {
-        this.stableArea = stableArea
-        render()
+        val bounds = Rect(stableArea)
+        dispatch {
+            this.stableArea = bounds
+            requestRender()
+        }
     }
 
-    override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) {
+    override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) = close()
+
+    internal fun close() = dispatch {
         MediaState.stopObserving(trackListener)
         LyricsDisplaySettings.stopObserving(settingsListener)
-        mainHandler.removeCallbacks(ticker)
+        worker.removeCallbacks(ticker)
+        worker.removeCallbacks(redraw)
+        pending.set(false)
         drawingAnimation = false
-        mainHandler.removeCallbacks(hideTiming)
+        worker.removeCallbacks(hideTiming)
         timingVisible = false
         timingZone.setEmpty()
         displayedTrack = null
-        this.surfaceContainer = null
-        this.visibleArea = null
-        this.stableArea = null
+        pacer.reset()
+        surfaceContainer?.surface?.release()
+        surfaceContainer = null
+        visibleArea = null
+        stableArea = null
         lyricTapBounds = null
         getMarriedButtonBounds = null
         transportButtons.clear()
+        stats = null
         resetLyricTransition()
     }
 
-    override fun onClick(x: Float, y: Float) {
+    override fun onClick(x: Float, y: Float) = dispatch { handleClick(x, y) }
+
+    private fun handleClick(x: Float, y: Float) {
+        if (surfaceContainer == null) return
         if (!timingVisible && timingZone.contains(x, y)) {
             showTiming()
             render()
@@ -145,7 +191,7 @@ class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
         }
         if (timingVisible && !timingZone.contains(x, y)) {
             timingVisible = false
-            mainHandler.removeCallbacks(hideTiming)
+            worker.removeCallbacks(hideTiming)
             if (transportButtons.none { it.bounds.contains(x, y) }) {
                 render()
                 return
@@ -187,31 +233,54 @@ class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
         }
     }
 
-    private fun render() {
+    private fun acquire(surface: Surface): Canvas? {
+        if (hardware) {
+            try {
+                return surface.lockHardwareCanvas()
+            } catch (error: RuntimeException) {
+                hardware = false
+                Log.w(TAG, "Hardware canvas unavailable, trying software", error)
+            }
+        }
+        return try {
+            surface.lockCanvas(null)
+        } catch (error: RuntimeException) {
+            retrySurface(error)
+            null
+        }
+    }
+
+    private fun retrySurface(error: RuntimeException) {
+        // Some hosts invalidate buffers before delivering onSurfaceDestroyed.
+        if (failedFrames++ == 0) Log.w(TAG, "Surface unavailable", error)
+        pacer.reset()
+        if (failedFrames <= 4) worker.postDelayed(ticker, 100L shl (failedFrames - 1))
+    }
+
+    private var frameTime = 0L
+
+    private fun render(scheduled: Boolean = false) {
+        if (!scheduled) {
+            worker.removeCallbacks(ticker)
+            pacer.reanchor()
+        }
         val container = surfaceContainer ?: return
         val surface = container.surface ?: return
-
-        val canvas: Canvas = try {
-            surface.lockCanvas(null)
-        } catch (e: IllegalArgumentException) {
-            Log.w(TAG, "lockCanvas failed", e)
-            return
-        } catch (e: IllegalStateException) {
-            Log.w(TAG, "lockCanvas failed", e)
-            return
+        val start = SystemClock.uptimeMillis()
+        val track = MediaState.current
+        if (track?.lookupKey != displayedTrack?.lookupKey) {
+            timingVisible = false
+            worker.removeCallbacks(hideTiming)
+            offsetMs = track?.let(offsets::read) ?: 0L
         }
-
+        displayedTrack = track
+        val flow = if (LyricsDisplaySettings.animatedLyricsEnabled) {
+            catalog.rendererFor(catalog.match(track))
+        } else null
+        stats = if (LyricsDisplaySettings.showRenderStats) stats ?: RenderStats() else null
+        val canvas = acquire(surface) ?: return
         val saved = canvas.save()
         try {
-            val track = MediaState.current
-            if (track !== displayedTrack) {
-                if (track?.lookupKey != displayedTrack?.lookupKey) {
-                    timingVisible = false
-                    mainHandler.removeCallbacks(hideTiming)
-                }
-                displayedTrack = track
-                offsetMs = track?.let(offsets::read) ?: 0L
-            }
             val area = drawableArea(canvas, container)
             timingZone.setEmpty()
             if (track != null) {
@@ -219,114 +288,131 @@ class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
                 timingZone.set(area.right - 3.5f * size - 16f, area.bottom - size - 24f,
                     area.right.toFloat(), area.bottom.toFloat())
             }
-            val flow = if (LyricsDisplaySettings.animatedLyricsEnabled) {
-                catalog.rendererFor(catalog.match(track))
-            } else null
             // Shift lyrics after matching the recording. Keep real media time for progress.
             val song = flow?.score?.song
-            val position = song?.positionFor(track, SystemClock.elapsedRealtime())?.let {
-                (it + offsetMs).coerceIn(0L, song.duration - 1L)
+            frameTime = SystemClock.elapsedRealtime()
+            val position = song?.positionFor(track, frameTime)?.let {
+                (it + offsetMs + (track?.visualCorrection(frameTime) ?: 0L)).coerceIn(0L, song.duration - 1L)
             }
             drawingAnimation = position != null
+            stationary = position != null && track != null && track.playbackSpeed <= 2f && flow.isStationary(position)
             canvas.drawColor(if (drawingAnimation) LyricFlow.PAPER else backgroundColor())
-            // Keep the progress shadow and other content out of the host's reserved area.
-            canvas.clipRect(area)
             if (flow != null && position != null && track != null) {
                 resetLyricTransition()
                 lyricTapBounds = null
                 getMarriedButtonBounds = null
                 dismissedGetMarriedTrackKey = null
-                val lyricsArea = Rect(area)
+                lyricsArea.set(area)
                 if (shouldShowTransportControls()) {
                     lyricsArea.right -= transportControlsReservedWidth(area).roundToInt()
                 }
                 val reserve = flow.breaks.footerReserve(position)
                 lyricsArea.bottom -= (FOOTER_BOTTOM_MARGIN + footerTextSize(area) * 1.3f * reserve).roundToInt()
                 val showFooter = flow.score.showFooter(position)
-                flow.draw(canvas, area, position, lyricsArea) { onBrightDrop ->
+                // The host may hide the top action strip. Let the backdrop extend behind it,
+                // while lyrics, buttons and their hit targets stay in the stable content area.
+                backdrop.set(area.left, minOf(0, area.top), area.right, area.bottom)
+                flow.draw(canvas, backdrop, position, lyricsArea) { onBrightDrop ->
+                    val player = canvas.save()
+                    canvas.clipRect(area)
                     configurePaints(onBrightDrop)
                     drawPlayer(canvas, area, track, showFooter)
+                    canvas.restoreToCount(player)
                 }
-                return
-            }
-            configurePaints()
-            if (shouldShowGetMarriedButton(track)) {
-                drawGetMarriedButton(canvas, area, track)
             } else {
-                if (!SpecialTracks.isMarriedNextYear(track)) {
-                    dismissedGetMarriedTrackKey = null
+                canvas.clipRect(area)
+                configurePaints()
+                if (shouldShowGetMarriedButton(track)) {
+                    drawGetMarriedButton(canvas, area, track)
+                } else {
+                    if (!SpecialTracks.isMarriedNextYear(track)) dismissedGetMarriedTrackKey = null
+                    getMarriedButtonBounds = null
+                    drawCenteredLyrics(canvas, area, track)
                 }
-                getMarriedButtonBounds = null
-                drawCenteredLyrics(canvas, area, track)
+                if (track != null) drawPlayer(canvas, area, track, true) else transportButtons.clear()
             }
-            if (track != null) drawPlayer(canvas, area, track, true) else transportButtons.clear()
-            Log.d(
-                TAG,
-                "render canvas=${canvas.width}x${canvas.height} area=$area track=$track"
-            )
+            stats?.draw(canvas, area, if (position == null) "Standard" else flow.stage(position),
+                position ?: track?.estimatedPositionMillis(frameTime), offsetLabel)
         } finally {
             canvas.restoreToCount(saved)
-            surface.unlockCanvasAndPost(canvas)
+            try {
+                surface.unlockCanvasAndPost(canvas)
+                failedFrames = 0
+            } catch (error: RuntimeException) {
+                retrySurface(error)
+            }
+        }
+        if (failedFrames == 0) {
+            val end = SystemClock.uptimeMillis()
+            updateTicker(start, end)
+            stats?.posted(start, end, pacer)
         }
     }
 
     private fun drawableArea(canvas: Canvas, container: SurfaceContainer): Rect {
         val visible = visibleArea
-        val base = if (visible != null && visible.width() > 0 && visible.height() > 0) {
-            Rect(visible)
-        } else if (canvas.width > 0 && canvas.height > 0) {
-            Rect(0, 0, canvas.width, canvas.height)
-        } else {
-            val clip = Rect()
-            if (canvas.getClipBounds(clip) && clip.width() > 0 && clip.height() > 0) {
-                clip
-            } else {
-                Rect(0, 0, container.width.coerceAtLeast(1), container.height.coerceAtLeast(1))
-            }
+        when {
+            visible != null && !visible.isEmpty -> contentArea.set(visible)
+            canvas.width > 0 && canvas.height > 0 -> contentArea.set(0, 0, canvas.width, canvas.height)
+            !canvas.getClipBounds(contentArea) -> contentArea.set(0, 0,
+                container.width.coerceAtLeast(1), container.height.coerceAtLeast(1))
         }
-
+        // A resize can briefly leave non-overlapping host bounds. Keep the visible area then.
         val stable = stableArea
-        if (stable != null && stable.width() > 0 && stable.height() > 0) {
-            val intersected = Rect(base)
-            if (intersected.intersect(stable)) return intersected
-        }
-
-        return base
+        return if (stable != null && !stable.isEmpty && stableContent.setIntersect(contentArea, stable)) {
+            stableContent
+        } else contentArea
     }
 
     private fun drawPlayer(canvas: Canvas, area: Rect, track: TrackInfo, showFooter: Boolean) {
-        transportButtons.clear()
-        if (shouldShowTransportControls() || timingVisible) drawTransportControls(canvas, area)
+        val controls = shouldShowTransportControls()
+        if (controls || timingVisible) drawTransportControls(canvas, area, controls)
+        else transportButtons.clear()
         if (showFooter) {
-            val footer = if (timingVisible) Rect(area).apply { right = timingZone.left.toInt() } else area
+            val footer = if (timingVisible) timingFooter.apply {
+                set(area)
+                right = timingZone.left.toInt()
+            } else area
             drawSongFooter(canvas, footer, track)
         }
         drawProgressBar(canvas, area, track)
     }
 
+    private val footerArea = Rect()
+    private var footerTitle: String? = null
+    private var footerArtist: String? = null
+    private var footerSaved = false
+    private var footerAnimated = false
+    private var footerLabel = ""
+    private var footerWidth = 0f
+    private var footerLeft = 0f
+    private var footerBaseline = 0f
+
     private fun drawSongFooter(canvas: Canvas, area: Rect, track: TrackInfo) {
-        META_PAINT.textSize = footerTextSize(area)
-        val maxWidth = (area.width() - FOOTER_HORIZONTAL_MARGIN * 2f).coerceAtLeast(1f)
-        val label = listOfNotNull(track.title, track.artist)
-            .joinToString(" - ")
-        val iconWidth = if (track.lyricsSavedOnDevice) {
-            DOWNLOAD_ICON_GAP + DOWNLOAD_ICON_SIZE
-        } else {
-            0f
+        if (area != footerArea || track.title != footerTitle || track.artist != footerArtist ||
+            track.lyricsSavedOnDevice != footerSaved || drawingAnimation != footerAnimated) {
+            footerArea.set(area)
+            footerTitle = track.title
+            footerArtist = track.artist
+            footerSaved = track.lyricsSavedOnDevice
+            footerAnimated = drawingAnimation
+            META_PAINT.textSize = footerTextSize(area)
+            val label = listOfNotNull(track.title, track.artist).joinToString(" - ")
+            val iconWidth = if (footerSaved) DOWNLOAD_ICON_GAP + DOWNLOAD_ICON_SIZE else 0f
+            val maxWidth = (area.width() - FOOTER_HORIZONTAL_MARGIN * 2f - iconWidth).coerceAtLeast(1f)
+            footerLabel = ellipsize(label, META_PAINT, maxWidth)
+            footerWidth = META_PAINT.measureText(footerLabel)
+            footerLeft = area.exactCenterX() - (footerWidth + iconWidth) / 2f
+            footerBaseline = area.bottom - FOOTER_BOTTOM_MARGIN - META_PAINT.descent()
         }
-        val text = ellipsize(label, META_PAINT, (maxWidth - iconWidth).coerceAtLeast(1f))
-        val textWidth = META_PAINT.measureText(text)
-        val groupWidth = textWidth + iconWidth
-        val textLeft = area.exactCenterX() - groupWidth / 2f
-        val baseline = area.bottom - FOOTER_BOTTOM_MARGIN - META_PAINT.descent()
 
         val originalAlign = META_PAINT.textAlign
         META_PAINT.textAlign = Paint.Align.LEFT
-        canvas.drawText(text, textLeft, baseline, META_PAINT)
+        canvas.drawText(footerLabel, footerLeft, footerBaseline, META_PAINT)
         META_PAINT.textAlign = originalAlign
 
         if (track.lyricsSavedOnDevice) {
-            drawDownloadIcon(canvas, textLeft + textWidth + DOWNLOAD_ICON_GAP, baseline)
+            drawDownloadIcon(canvas, footerLeft + footerWidth + DOWNLOAD_ICON_GAP, footerBaseline)
         }
     }
 
@@ -349,7 +435,7 @@ class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
         val duration = track.durationMillis ?: return
         if (duration <= 0L) return
 
-        val position = track.estimatedPositionMillis(SystemClock.elapsedRealtime()) ?: return
+        val position = track.estimatedPositionMillis(frameTime) ?: return
         val progress = (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
         val margin = if (drawingAnimation) area.width() * .025f else PROGRESS_HORIZONTAL_MARGIN
         val left = area.left + margin
@@ -361,8 +447,12 @@ class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
         canvas.drawLine(left, y, left + (right - left) * progress, y, PROGRESS_FILL_PAINT)
     }
 
-    private fun drawTransportControls(canvas: Canvas, area: Rect) {
-        if (shouldShowTransportControls()) transportButtons.addAll(transportButtonLayout(area))
+    private fun layoutControls(area: Rect, controls: Boolean) {
+        controlsArea.set(area)
+        controlsShown = controls
+        timingShown = timingVisible
+        transportButtons.clear()
+        if (controls) transportButtons.addAll(transportButtonLayout(area))
         if (timingVisible) {
             val size = timingSize(area)
             val right = area.right - CONTROL_MARGIN
@@ -373,9 +463,16 @@ class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
             }
             transportButtons.add(TransportButton(TransportAction.Later, slot(2)))
             transportButtons.add(TransportButton(TransportAction.Earlier, slot(0)))
-            drawTimingText(canvas, slot(1), offsetLabel)
+            timingLabelBounds = slot(1)
         }
-        for (button in transportButtons) {
+    }
+
+    private fun drawTransportControls(canvas: Canvas, area: Rect, controls: Boolean) {
+        if (transportButtons.isEmpty() || area != controlsArea ||
+            controls != controlsShown || timingShown != timingVisible) layoutControls(area, controls)
+        if (timingVisible) drawTimingText(canvas, timingLabelBounds, offsetLabel)
+        for (index in transportButtons.indices) {
+            val button = transportButtons[index]
             val radius = button.bounds.width() * TRANSPORT_BUTTON_RADIUS_RATIO
             canvas.drawRoundRect(button.bounds, radius, radius, TRANSPORT_BUTTON_PAINT)
             canvas.drawRoundRect(button.bounds, radius, radius, TRANSPORT_BUTTON_STROKE_PAINT)
@@ -434,7 +531,8 @@ class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
         val bottom = cy + w * 0.18f
 
         canvas.drawLine(barX, top, barX, bottom, TRANSPORT_ICON_STROKE_PAINT)
-        val path = Path().apply {
+        val path = iconPath.apply {
+            rewind()
             moveTo(triangleLeft, top)
             lineTo(triangleRight, cy)
             lineTo(triangleLeft, bottom)
@@ -453,7 +551,8 @@ class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
         val top = cy - w * 0.18f
         val bottom = cy + w * 0.18f
 
-        val path = Path().apply {
+        val path = iconPath.apply {
+            rewind()
             moveTo(triangleLeft, top)
             lineTo(triangleRight, cy)
             lineTo(triangleLeft, bottom)
@@ -467,24 +566,25 @@ class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
         val cx = bounds.centerX()
         val cy = bounds.centerY()
         val w = bounds.width()
-        if (MediaControls.isPlaying()) {
+        if (displayedTrack?.showPause == true) {
             val barWidth = w * 0.08f
             val barHeight = w * 0.34f
             val gap = w * 0.09f
             canvas.drawRoundRect(
-                RectF(cx - gap - barWidth, cy - barHeight / 2f, cx - gap, cy + barHeight / 2f),
+                cx - gap - barWidth, cy - barHeight / 2f, cx - gap, cy + barHeight / 2f,
                 barWidth / 2f,
                 barWidth / 2f,
                 TRANSPORT_ICON_FILL_PAINT
             )
             canvas.drawRoundRect(
-                RectF(cx + gap, cy - barHeight / 2f, cx + gap + barWidth, cy + barHeight / 2f),
+                cx + gap, cy - barHeight / 2f, cx + gap + barWidth, cy + barHeight / 2f,
                 barWidth / 2f,
                 barWidth / 2f,
                 TRANSPORT_ICON_FILL_PAINT
             )
         } else {
-            val path = Path().apply {
+            val path = iconPath.apply {
+                rewind()
                 moveTo(cx - w * 0.12f, cy - w * 0.20f)
                 lineTo(cx - w * 0.12f, cy + w * 0.20f)
                 lineTo(cx + w * 0.20f, cy)
@@ -517,8 +617,8 @@ class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
     private fun drawCenteredLyrics(canvas: Canvas, area: Rect, track: TrackInfo?) {
         lyricTapBounds = null
         getMarriedButtonBounds = null
-        val now = SystemClock.elapsedRealtime()
-        val targetText = CurrentLyric.textFor(track, now, offsetMs)
+        val now = frameTime
+        val targetText = CurrentLyric.textFor(track, now, offsetMs + (track?.visualCorrection(now) ?: 0L))
         updateLyricTransition(track?.lookupKey, targetText, now)
 
         val previousText = previousLyricText
@@ -760,32 +860,18 @@ class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
         return 1f - inverse * inverse * inverse
     }
 
-    private fun updateTicker() {
-        mainHandler.removeCallbacks(ticker)
-
-        if (surfaceContainer == null) return
-        if (drawingAnimation) {
-            val track = MediaState.current
-            if (track?.isPlaying == true && track.playbackSpeed > 0f) {
-                mainHandler.postDelayed(ticker, ANIMATION_TICK_MILLIS)
-            }
-            return
+    private fun updateTicker(start: Long, end: Long) {
+        val track = displayedTrack
+        val fps = when {
+            isLyricTransitionActive(frameTime) -> LyricsDisplaySettings.targetFps
+            track == null || !track.isPlaying || track.playbackSpeed <= 0f -> 0
+            drawingAnimation && !stationary -> LyricsDisplaySettings.targetFps
+            drawingAnimation || (track.lyrics as? LyricsState.Found)?.synced == true ||
+                (track.durationMillis != null && track.playbackPositionMillis != null) -> 10
+            else -> 0
         }
-        val now = SystemClock.elapsedRealtime()
-        if (isLyricTransitionActive(now)) {
-            mainHandler.postDelayed(ticker, TICK_MILLIS)
-            return
-        }
-
-        val track = MediaState.current ?: return
-        if (track.playbackSpeed <= 0f) return
-
-        val lyrics = track.lyrics as? LyricsState.Found
-        val shouldTickLyrics = lyrics?.synced == true
-        val shouldTickProgress = track.durationMillis != null && track.playbackPositionMillis != null
-        if (!shouldTickLyrics && !shouldTickProgress) return
-
-        mainHandler.postDelayed(ticker, TICK_MILLIS)
+        if (fps == 0) pacer.reset()
+        else worker.postAtTime(ticker, pacer.next(start, end, fps))
     }
 
     private fun ellipsize(text: String, paint: Paint, maxWidth: Float): String {
@@ -798,16 +884,38 @@ class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
         return text.take(count).trimEnd() + ELLIPSIS
     }
 
-    private fun fitText(
+    private class FittedText(
+        val text: String, val width: Float, val height: Float,
+        val size: Float, val lines: List<String>
+    )
+    private val layouts = ArrayDeque<FittedText>(4)
+    private val whitespace = Regex("\\s+")
+
+    private fun fitText(text: String, paint: Paint, maxWidth: Float, maxHeight: Float): List<String> {
+        for (index in layouts.indices) {
+            val item = layouts[index]
+            if (item.text == text && item.width == maxWidth && item.height == maxHeight) {
+                paint.textSize = item.size
+                return item.lines
+            }
+        }
+        val lines = measureLines(text, paint, maxWidth, maxHeight)
+        if (layouts.size >= 4) layouts.removeFirst()
+        layouts.addLast(FittedText(text, maxWidth, maxHeight, paint.textSize, lines))
+        return lines
+    }
+
+    private fun measureLines(
         text: String,
         paint: Paint,
         maxWidth: Float,
         maxHeight: Float
     ): List<String> {
+        val words = text.trim().split(whitespace).filter { it.isNotBlank() }
         var size = MAX_TITLE_TEXT_SIZE
         while (size > MIN_TITLE_TEXT_SIZE) {
             paint.textSize = size
-            val lines = wrapText(text, paint, maxWidth)
+            val lines = wrapText(words, paint, maxWidth)
             if (lines.size <= MAX_LYRIC_LINES && lineHeight(paint) * lines.size <= maxHeight) {
                 return lines
             }
@@ -815,11 +923,10 @@ class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
         }
 
         paint.textSize = MIN_TITLE_TEXT_SIZE
-        return clampToTwoLines(wrapText(text, paint, maxWidth), paint, maxWidth)
+        return clampToTwoLines(wrapText(words, paint, maxWidth), paint, maxWidth)
     }
 
-    private fun wrapText(text: String, paint: Paint, maxWidth: Float): List<String> {
-        val words = text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    private fun wrapText(words: List<String>, paint: Paint, maxWidth: Float): List<String> {
         if (words.isEmpty()) return listOf("")
 
         val lines = mutableListOf<String>()
@@ -869,8 +976,13 @@ class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
     private fun backgroundColor(): Int =
         if (LyricsDisplaySettings.lightMode) LIGHT_BACKGROUND_COLOR else DARK_BACKGROUND_COLOR
 
+    private var palette = -1
+
     private fun configurePaints(onBrightDrop: Boolean = false) {
         val darkInk = onBrightDrop || (!drawingAnimation && LyricsDisplaySettings.lightMode)
+        val desired = if (onBrightDrop) 2 else if (darkInk) 1 else 0
+        if (palette == desired) return
+        palette = desired
         configureTransportPaints(darkInk, onBrightDrop)
         if (darkInk) {
             TITLE_PAINT.apply {
@@ -939,6 +1051,11 @@ class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
         return LyricsDisplaySettings.shouldShowMediaControls()
     }
 
+    private var gradient: Shader? = null
+    private var gradientBase = 0
+    private var gradientTint = 0
+    private val gradientArea = Rect()
+
     private fun textGradient(colors: List<Int>?, area: Rect): Shader? {
         val tint = colors
             ?.takeIf { it.isNotEmpty() }
@@ -949,7 +1066,11 @@ class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
         val base = baseTextColor()
         val radius = area.width().coerceAtLeast(area.height()) * 1.15f
 
-        return RadialGradient(
+        if (gradientBase == base && gradientTint == tint && gradientArea == area) return gradient
+        gradientBase = base
+        gradientTint = tint
+        gradientArea.set(area)
+        gradient = RadialGradient(
             area.exactCenterX(),
             area.exactCenterY(),
             radius,
@@ -957,6 +1078,7 @@ class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
             floatArrayOf(0f, 0.58f, 1f),
             Shader.TileMode.CLAMP
         )
+        return gradient
     }
 
     private fun subtleTextColor(color: Int): Int =
@@ -984,8 +1106,6 @@ class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
         private const val TAG = "LyricsSurfaceCallback"
         private const val DARK_BACKGROUND_COLOR = 0xFF0A0A0A.toInt()
         private const val LIGHT_BACKGROUND_COLOR = Color.WHITE
-        private const val ANIMATION_TICK_MILLIS = 33L
-        private const val TICK_MILLIS = 100L
         private const val HORIZONTAL_MARGIN_RATIO = 0.08f
         private const val VERTICAL_MARGIN_RATIO = 0.12f
         private const val MIN_HORIZONTAL_MARGIN = 36f
@@ -1052,109 +1172,108 @@ class LyricsSurfaceCallback(context: Context) : SurfaceCallback {
         private const val MARRIED_BUTTON_INNER_GLOW_COLOR = 0x9916A34A.toInt()
         private const val ELLIPSIS = "..."
         private const val ALBUM_TEXT_TINT_WEIGHT = 0.50f
+    }
 
-        private val TITLE_PAINT = Paint().apply {
-            color = Color.WHITE
-            textSize = MAX_TITLE_TEXT_SIZE
-            textAlign = Paint.Align.CENTER
-            isAntiAlias = true
-            isFakeBoldText = true
-            setShadowLayer(8f, 0f, 2f, Color.BLACK)
-        }
+    private val TITLE_PAINT = Paint().apply {
+        color = Color.WHITE
+        textSize = MAX_TITLE_TEXT_SIZE
+        textAlign = Paint.Align.CENTER
+        isAntiAlias = true
+        isFakeBoldText = true
+        setShadowLayer(8f, 0f, 2f, Color.BLACK)
+    }
 
-        private val META_PAINT = Paint().apply {
-            color = Color.WHITE
-            textSize = 24f
-            textAlign = Paint.Align.CENTER
-            isAntiAlias = true
-            isFakeBoldText = true
-            setShadowLayer(6f, 0f, 2f, Color.BLACK)
-        }
+    private val META_PAINT = Paint().apply {
+        color = Color.WHITE
+        textSize = 24f
+        textAlign = Paint.Align.CENTER
+        isAntiAlias = true
+        isFakeBoldText = true
+        setShadowLayer(6f, 0f, 2f, Color.BLACK)
+    }
 
-        private val ICON_PAINT = Paint().apply {
-            color = Color.WHITE
-            strokeWidth = DOWNLOAD_ICON_STROKE
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-            isAntiAlias = true
-            setShadowLayer(6f, 0f, 2f, Color.BLACK)
-        }
+    private val ICON_PAINT = Paint().apply {
+        color = Color.WHITE
+        strokeWidth = DOWNLOAD_ICON_STROKE
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        isAntiAlias = true
+        setShadowLayer(6f, 0f, 2f, Color.BLACK)
+    }
 
-        private val PROGRESS_TRACK_PAINT = Paint().apply {
-            color = DARK_PROGRESS_TRACK_COLOR
-            strokeWidth = PROGRESS_TRACK_STROKE
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            isAntiAlias = true
-        }
+    private val PROGRESS_TRACK_PAINT = Paint().apply {
+        color = DARK_PROGRESS_TRACK_COLOR
+        strokeWidth = PROGRESS_TRACK_STROKE
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        isAntiAlias = true
+    }
 
-        private val PROGRESS_FILL_PAINT = Paint().apply {
-            color = Color.WHITE
-            strokeWidth = PROGRESS_FILL_STROKE
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            isAntiAlias = true
-            setShadowLayer(4f, 0f, 1f, Color.BLACK)
-        }
+    private val PROGRESS_FILL_PAINT = Paint().apply {
+        color = Color.WHITE
+        strokeWidth = PROGRESS_FILL_STROKE
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        isAntiAlias = true
+        setShadowLayer(4f, 0f, 1f, Color.BLACK)
+    }
 
-        private val TRANSPORT_BUTTON_PAINT = Paint().apply {
-            style = Paint.Style.FILL
-            isAntiAlias = true
-        }
+    private val TRANSPORT_BUTTON_PAINT = Paint().apply {
+        style = Paint.Style.FILL
+        isAntiAlias = true
+    }
 
-        private val TRANSPORT_BUTTON_STROKE_PAINT = Paint().apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 2f
-            isAntiAlias = true
-        }
+    private val TRANSPORT_BUTTON_STROKE_PAINT = Paint().apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
+        isAntiAlias = true
+    }
 
-        private val TRANSPORT_ICON_FILL_PAINT = Paint().apply {
-            style = Paint.Style.FILL
-            isAntiAlias = true
-        }
+    private val TRANSPORT_ICON_FILL_PAINT = Paint().apply {
+        style = Paint.Style.FILL
+        isAntiAlias = true
+    }
 
-        private val TRANSPORT_ICON_STROKE_PAINT = Paint().apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 3f
-            strokeCap = Paint.Cap.ROUND
-            isAntiAlias = true
-        }
+    private val TRANSPORT_ICON_STROKE_PAINT = Paint().apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 3f
+        strokeCap = Paint.Cap.ROUND
+        isAntiAlias = true
+    }
 
-        private val MARRIED_BUTTON_PAINT = Paint().apply {
-            color = MARRIED_BUTTON_COLOR
-            style = Paint.Style.FILL
-            isAntiAlias = true
-            setShadowLayer(16f, 0f, 4f, Color.BLACK)
-        }
+    private val MARRIED_BUTTON_PAINT = Paint().apply {
+        color = MARRIED_BUTTON_COLOR
+        style = Paint.Style.FILL
+        isAntiAlias = true
+        setShadowLayer(16f, 0f, 4f, Color.BLACK)
+    }
 
-        private val MARRIED_BUTTON_STROKE_PAINT = Paint().apply {
-            color = MARRIED_BUTTON_STROKE_COLOR
-            style = Paint.Style.STROKE
-            strokeWidth = MARRIED_BUTTON_STROKE_WIDTH
-            isAntiAlias = true
-        }
+    private val MARRIED_BUTTON_STROKE_PAINT = Paint().apply {
+        color = MARRIED_BUTTON_STROKE_COLOR
+        style = Paint.Style.STROKE
+        strokeWidth = MARRIED_BUTTON_STROKE_WIDTH
+        isAntiAlias = true
+    }
 
-        private val MARRIED_BUTTON_OUTER_GLOW_PAINT = Paint().apply {
-            color = MARRIED_BUTTON_OUTER_GLOW_COLOR
-            style = Paint.Style.FILL
-            isAntiAlias = true
-        }
+    private val MARRIED_BUTTON_OUTER_GLOW_PAINT = Paint().apply {
+        color = MARRIED_BUTTON_OUTER_GLOW_COLOR
+        style = Paint.Style.FILL
+        isAntiAlias = true
+    }
 
-        private val MARRIED_BUTTON_INNER_GLOW_PAINT = Paint().apply {
-            color = MARRIED_BUTTON_INNER_GLOW_COLOR
-            style = Paint.Style.FILL
-            isAntiAlias = true
-        }
+    private val MARRIED_BUTTON_INNER_GLOW_PAINT = Paint().apply {
+        color = MARRIED_BUTTON_INNER_GLOW_COLOR
+        style = Paint.Style.FILL
+        isAntiAlias = true
+    }
 
-        private val MARRIED_BUTTON_TEXT_PAINT = Paint().apply {
-            color = Color.WHITE
-            textAlign = Paint.Align.CENTER
-            isAntiAlias = true
-            isFakeBoldText = true
-            setShadowLayer(MARRIED_BUTTON_TEXT_SHADOW_RADIUS, 0f, 2f, MARRIED_BUTTON_STROKE_COLOR)
-        }
-
+    private val MARRIED_BUTTON_TEXT_PAINT = Paint().apply {
+        color = Color.WHITE
+        textAlign = Paint.Align.CENTER
+        isAntiAlias = true
+        isFakeBoldText = true
+        setShadowLayer(MARRIED_BUTTON_TEXT_SHADOW_RADIUS, 0f, 2f, MARRIED_BUTTON_STROKE_COLOR)
     }
 
     private data class TransportButton(

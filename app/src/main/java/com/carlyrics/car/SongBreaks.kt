@@ -52,6 +52,9 @@ internal class SongBreaks(score: SongScore, font: Typeface) {
         return u * u * (3 - 2 * u)
     }
 
+    fun stillTitle(time: Long): Boolean =
+        !opening.hasSpectrum && time < cardEnd - CARD_FADE_MS - 200
+
     fun footerReserve(time: Long): Float {
         // Resizing the canvas under a visible title changes glyph measurements on every frame.
         // Switch layouts while the short card and incoming line are both invisible.
@@ -66,7 +69,7 @@ internal class SongBreaks(score: SongScore, font: Typeface) {
             credits(sceneWidth, ease((cardEnd - time) / CARD_FADE_MS.toFloat()))
             return@with
         }
-        val gap = gaps.firstOrNull { time in it.start until it.end }
+        val gap = gaps.firstOrNull { time >= it.start && time < it.end }
             ?: return@with
         val left = gap.end - time
         val intro = gap.start == 0

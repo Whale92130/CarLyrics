@@ -41,7 +41,17 @@ internal class LyricFlow(assets: AssetManager, val score: SongScore) {
     private val shift = Matrix()
     private val brushes = mutableMapOf<Int, LinearGradient>()
 
-    private data class Token(val word: Word, val left: Float, val stops: FloatArray)
+    private data class Token(val word: Word, val left: Float, val stops: FloatArray) {
+        private var at = Int.MIN_VALUE
+        private var cursor = 0f
+        fun cursorAt(time: Int): Float {
+            if (at != time) {
+                cursor = word.cursor(time)
+                at = time
+            }
+            return cursor
+        }
+    }
     private data class Row(
         val line: Line, val tokens: List<Token>, val width: Float, val baseline: Float,
         val pan: IntRange?, val minWindow: Float
@@ -124,8 +134,43 @@ internal class LyricFlow(assets: AssetManager, val score: SongScore) {
         restoreToCount(saved)
     }
 
+    // Most frames stay on the same row. A seek (including backwards) uses an upper bound.
+    private var current = 0
+    private fun rowIndex(time: Int): Int {
+        val cue = time + LEAD
+        if ((current == 0 || rows[current].line.start <= cue) &&
+            (current == rows.lastIndex || rows[current + 1].line.start > cue)) return current
+        var low = 0
+        var high = rows.size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (rows[mid].line.start <= cue) low = mid + 1 else high = mid
+        }
+        current = (low - 1).coerceAtLeast(0)
+        return current
+    }
+
+    fun stage(ms: Long): String = when {
+        score.song.spark?.windows?.any { ms.toInt() in it } == true -> "Spark"
+        breaks.gaps.any { ms >= it.start && ms < it.end } -> "Wave"
+        ms < rows.first().line.start -> "Title"
+        else -> "Lyrics"
+    }
+
+    // Allow 200 ms of lead for the next fade or Spark even at double playback speed.
+    fun isStationary(ms: Long): Boolean {
+        if (!breaks.stillTitle(ms)) {
+            val index = rowIndex(ms.toInt())
+            val gap = breaks.afterLine[index]
+            if (gap.hasSpectrum || gap.outro || ms < gap.start + 800 || ms >= gap.end - 5300) return false
+            // A previous row can still be fading behind the current one.
+            if (index > 0 && ms < rows[index - 1].line.end + 5100) return false
+        }
+        return score.song.spark?.windows?.none { ms + 200 >= it.first && ms <= it.last } != false
+    }
+
     private fun Canvas.drawSheet(time: Int, width: Float, available: Float, drop: Spark?) {
-        val next = rows.indexOfLast { it.line.start <= time + LEAD }.coerceAtLeast(0)
+        val next = rowIndex(time)
         val row = rows[next].line
         val standalone = beginsSection(next)
         val arrive = ease(time, row.start - LEAD, TURN)
@@ -181,14 +226,15 @@ internal class LyricFlow(assets: AssetManager, val score: SongScore) {
         val layer = save()
         translate(offset - width / 2f, distance * PITCH + row.baseline * size)
         scale(size, size)
-        for (token in row.tokens) {
+        for (index in row.tokens.indices) {
+            val token = row.tokens[index]
             val word = token.word
             val color = when {
                 drop == null -> word.color
                 word.color == neutral -> android.graphics.Color.BLACK
                 else -> drop.emphasis
             }
-            val cursor = word.cursor(time)
+            val cursor = token.cursorAt(time)
             if (cursor < word.text.length) {
                 ink.color = drop?.emphasis ?: UNSUNG
                 ink.alpha = (255 * base).toInt()

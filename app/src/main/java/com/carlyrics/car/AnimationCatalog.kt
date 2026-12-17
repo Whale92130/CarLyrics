@@ -5,7 +5,7 @@ import android.util.Log
 import com.carlyrics.media.TrackInfo
 import org.json.JSONObject
 
-/** Only metadata is read when the catalog opens. A screen retains at most one renderer. */
+/** Only metadata is read when the catalog opens. Each screen owns a bounded cache of renderers. */
 internal class AnimationCatalog(private val assets: AssetManager) {
     // Asset managers may return child directories or relative file paths inside them.
     private val ids = assets.list("animations").orEmpty().map { it.substringBefore('/') }.toSortedSet()
@@ -21,8 +21,9 @@ internal class AnimationCatalog(private val assets: AssetManager) {
 
     private var previous: TrackInfo? = null
     private var selection: AnimatedSong? = null
-    private var loaded: AnimatedSong? = null
-    private var renderer: LyricFlow? = null
+    private val renderers = object : LinkedHashMap<AnimatedSong, LyricFlow?>(4, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<AnimatedSong, LyricFlow?>) = size > 3
+    }
 
     fun match(track: TrackInfo?): AnimatedSong? {
         if (track == null) return null
@@ -36,16 +37,15 @@ internal class AnimationCatalog(private val assets: AssetManager) {
 
     fun rendererFor(song: AnimatedSong?): LyricFlow? {
         if (song == null) return null
-        if (loaded != song) {
-            loaded = song
-            renderer = try {
+        if (!renderers.containsKey(song)) {
+            renderers[song] = try {
                 LyricFlow(assets, SongScore.load(assets, song))
             } catch (e: Exception) {
                 Log.w("AnimationCatalog", "Cannot load animation " + song.id, e)
                 null
             }
         }
-        return renderer
+        return renderers[song]
     }
 }
 

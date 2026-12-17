@@ -9,6 +9,7 @@ import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import androidx.car.app.model.Toggle
 import com.carlyrics.AppReset
+import com.carlyrics.R
 import com.carlyrics.LyricsResync
 
 class LyricsMenuScreen(carContext: CarContext) : Screen(carContext) {
@@ -24,6 +25,17 @@ class LyricsMenuScreen(carContext: CarContext) : Screen(carContext) {
                 }
                     .setChecked(LyricsDisplaySettings.animatedLyricsEnabled)
                     .build()
+            )
+            .build()
+
+        val frameRateRow = Row.Builder()
+            .setTitle(carContext.getString(R.string.high_frame_rate))
+            .addText("Default is 30 FPS. Higher frame rates use more power.")
+            .setToggle(
+                Toggle.Builder { enabled ->
+                    LyricsDisplaySettings.setHighFrameRateEnabled(enabled)
+                    invalidate()
+                }.setChecked(LyricsDisplaySettings.highFrameRate).build()
             )
             .build()
 
@@ -98,6 +110,7 @@ class LyricsMenuScreen(carContext: CarContext) : Screen(carContext) {
             .setSingleList(
                 ItemList.Builder()
                     .addItem(animationRow)
+                    .addItem(frameRateRow)
                     .addItem(recenterLyricsRow)
                     .addItem(fixLyricsRow)
                     .addItem(clusterInstructionsRow)

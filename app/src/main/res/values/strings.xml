@@ -13,4 +13,5 @@
     <string name="preview_time">%1$d:%2$02d / %3$d:%4$02d</string>
     <string name="preview_song">Choose a song</string>
     <string name="preview_empty">No playable animations found</string>
+    <string name="high_frame_rate">60 FPS animations</string>
 </resources>

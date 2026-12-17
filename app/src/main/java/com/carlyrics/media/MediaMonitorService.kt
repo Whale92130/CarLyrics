@@ -42,6 +42,12 @@ class MediaMonitorService : NotificationListenerService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val lyricsCache by lazy { LyricsCache(applicationContext) }
     private val lyricsClient by lazy { LrcLibClient(lyricsCache) }
+    private val artExecutor = Executors.newSingleThreadExecutor()
+    private var artRequest: Future<*>? = null
+    private var artBitmap: Bitmap? = null
+    private var artVersion = 0
+    private var artKey: String? = null
+    private var artGeneration = 0
     private val lyricsExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "LrcLibLyrics").apply { isDaemon = true }
     }
@@ -125,6 +131,7 @@ class MediaMonitorService : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        detach()
         FirebaseLyricsPublisher.stop()
         AppReset.stopObserving(resetListener)
         LyricsResync.stopObserving(resyncListener)
@@ -132,7 +139,10 @@ class MediaMonitorService : NotificationListenerService() {
         cancelTrackStartPositionSync()
         cancelPeriodicPositionSync()
         lyricsRequest?.cancel(true)
+        lyricsGeneration++
         lyricsExecutor.shutdownNow()
+        cancelArtwork()
+        artExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -179,7 +189,8 @@ class MediaMonitorService : NotificationListenerService() {
         packageName: String?,
         metadata: MediaMetadata?,
         playbackState: PlaybackState?,
-        fetchLyrics: Boolean = true
+        fetchLyrics: Boolean = true,
+        periodicRefresh: Boolean = false
     ) {
         if (shouldIgnoreForLyrics(packageName)) {
             clearTrack()
@@ -220,20 +231,23 @@ class MediaMonitorService : NotificationListenerService() {
             album = album?.trim()?.takeIf { it.isNotEmpty() },
             durationMillis = durationMillis,
             isPlaying = isPlaying(playbackState),
+            showPause = MediaControls.isPlaying(playbackState),
             playbackPositionMillis = playbackPositionMillis(playbackState),
             playbackSpeed = playbackState?.playbackSpeed ?: 0f,
             playbackUpdatedAtElapsedMillis = playbackState?.lastPositionUpdateTime
                 ?.takeIf { it > 0L }
-                ?: SystemClock.elapsedRealtime(),
-            albumColors = extractAlbumColors(metadata)
+                ?: SystemClock.elapsedRealtime()
         )
 
-        val isNewLikelySong = MediaState.current
-            ?.let { current -> !isSameLikelySong(observedTrack, current) }
-            ?: true
-        val track = mergeWithCurrent(observedTrack, MediaState.current)
+        val current = MediaState.current
+        val isNewLikelySong = current == null || !isSameLikelySong(observedTrack, current)
+        val merged = mergeWithCurrent(observedTrack, current)
+        val track = if (periodicRefresh && current != null) {
+            merged.refreshedFrom(current, SystemClock.elapsedRealtime())
+        } else merged
 
         MediaState.set(track)
+        updateArtwork(metadata, track.lookupKey)
         if (fetchLyrics) {
             maybeFetchLyrics(track)
         }
@@ -283,27 +297,16 @@ class MediaMonitorService : NotificationListenerService() {
         val query = track.toLyricsQuery()
         if (query == lastLyricsLookupQuery) return
 
-        if (!forceNetwork) {
-            lyricsCache.get(query)?.let { cachedLyrics ->
-                lastLyricsLookupQuery = query
-                lyricsRequest?.cancel(true)
-                MediaState.set(
-                    track.copy(
-                        lyrics = cachedLyrics,
-                        lyricsSavedOnDevice = cachedLyrics is LyricsState.Found
-                    )
-                )
-                return
-            }
-        }
-
         lastLyricsLookupQuery = query
         val generation = ++lyricsGeneration
         lyricsRequest?.cancel(true)
         lyricsRequest = lyricsExecutor.submit {
-            if (!waitBeforeLyricsLookup()) return@submit
-            val result = fetchLyricsWithRetries(query, ignoreCache = forceNetwork)
-            val savedOnDevice = lyricsSavedOnDevice(query, result)
+            val cached = if (forceNetwork) null else lyricsCache.get(query)
+            val result = cached ?: run {
+                if (!waitBeforeLyricsLookup()) return@submit
+                fetchLyricsWithRetries(query, ignoreCache = forceNetwork)
+            }
+            val savedOnDevice = if (cached != null) cached is LyricsState.Found else lyricsSavedOnDevice(query, result)
             mainHandler.post {
                 if (generation != lyricsGeneration) return@post
                 val current = MediaState.current ?: return@post
@@ -323,6 +326,8 @@ class MediaMonitorService : NotificationListenerService() {
     }
 
     private fun clearTrack() {
+        cancelArtwork()
+        lyricsGeneration++
         cancelTrackStartPositionSync()
         cancelPeriodicPositionSync()
         marriedNextYearPausedTrackKey = null
@@ -430,9 +435,9 @@ class MediaMonitorService : NotificationListenerService() {
         publish(
             packageName = controller.packageName,
             metadata = controller.metadata,
-            playbackState = controller.playbackState
+            playbackState = controller.playbackState,
+            periodicRefresh = true
         )
-        rebaseCurrentPlaybackAnchor(expectedTrackKey)
 
         val refreshed = MediaState.current
         if (refreshed?.lookupKey == expectedTrackKey) {
@@ -444,20 +449,6 @@ class MediaMonitorService : NotificationListenerService() {
         } else {
             cancelPeriodicPositionSync()
         }
-    }
-
-    private fun rebaseCurrentPlaybackAnchor(trackKey: String) {
-        val current = MediaState.current ?: return
-        if (current.lookupKey != trackKey) return
-
-        val now = SystemClock.elapsedRealtime()
-        val position = current.estimatedPositionMillis(now) ?: return
-        MediaState.set(
-            current.copy(
-                playbackPositionMillis = position,
-                playbackUpdatedAtElapsedMillis = now
-            )
-        )
     }
 
     private fun waitBeforeLyricsLookup(): Boolean =
@@ -498,13 +489,44 @@ class MediaMonitorService : NotificationListenerService() {
     private fun isPlaying(playbackState: PlaybackState?): Boolean =
         playbackState?.state == PlaybackState.STATE_PLAYING
 
-    private fun extractAlbumColors(metadata: MediaMetadata): List<Int> {
+    private fun cancelArtwork() {
+        artGeneration++
+        artRequest?.cancel(true)
+        artRequest = null
+        artKey = null
+        artBitmap = null
+    }
+
+    private fun updateArtwork(metadata: MediaMetadata, key: String) {
         val bitmap = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-            ?: return emptyList()
-
-        return dominantColors(bitmap)
+        if (bitmap == null || bitmap.isRecycled) {
+            if (artKey != key) cancelArtwork()
+            return
+        }
+        if (artKey == key && bitmap === artBitmap && bitmap.generationId == artVersion) return
+        cancelArtwork()
+        artKey = key
+        artBitmap = bitmap
+        artVersion = bitmap.generationId
+        val generation = artGeneration
+        artRequest = artExecutor.submit {
+            val colors = try {
+                dominantColors(bitmap)
+            } catch (error: RuntimeException) {
+                Log.w(TAG, "Unable to sample album artwork", error)
+                return@submit
+            }
+            if (colors.isEmpty() || Thread.currentThread().isInterrupted) return@submit
+            mainHandler.post {
+                if (generation != artGeneration) return@post
+                val current = MediaState.current ?: return@post
+                if (current.lookupKey == key && current.albumColors != colors) {
+                    MediaState.set(current.copy(albumColors = colors))
+                }
+            }
+        }
     }
 
     private fun mergeWithCurrent(observed: TrackInfo, current: TrackInfo?): TrackInfo {
@@ -573,6 +595,7 @@ class MediaMonitorService : NotificationListenerService() {
         val hsv = FloatArray(3)
 
         for (y in 0 until bitmap.height step step) {
+            if (Thread.currentThread().isInterrupted) return emptyList()
             for (x in 0 until bitmap.width step step) {
                 val color = bitmap.getPixel(x, y)
                 if (Color.alpha(color) < MIN_COLOR_ALPHA) continue

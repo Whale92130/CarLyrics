@@ -18,8 +18,8 @@ object MediaControls {
         }
     }
 
-    fun isPlaying(): Boolean =
-        when (controller?.playbackState?.state) {
+    fun isPlaying(state: PlaybackState? = controller?.playbackState): Boolean =
+        when (state?.state) {
             PlaybackState.STATE_PLAYING,
             PlaybackState.STATE_BUFFERING,
             PlaybackState.STATE_FAST_FORWARDING,

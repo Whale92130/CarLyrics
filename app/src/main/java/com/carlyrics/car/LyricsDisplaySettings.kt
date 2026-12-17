@@ -1,8 +1,46 @@
 package com.carlyrics.car
 
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.core.content.edit
 import java.util.concurrent.CopyOnWriteArraySet
 
 object LyricsDisplaySettings {
+
+    private lateinit var preferences: SharedPreferences
+
+    @Volatile var highFrameRate = false
+        private set
+    @Volatile var showRenderStats = false
+        private set
+    @Volatile var hardwareCanvas = false
+        private set
+
+    val targetFps get() = if (highFrameRate) 60 else 30
+
+    internal fun initialize(context: Context) {
+        preferences = context.getSharedPreferences("rendering", Context.MODE_PRIVATE)
+        highFrameRate = preferences.getBoolean("60fps", false)
+        showRenderStats = preferences.getBoolean("stats", false)
+        hardwareCanvas = preferences.getBoolean("hardware", false)
+    }
+
+    fun setHighFrameRateEnabled(enabled: Boolean) {
+        if (highFrameRate == enabled) return
+        preferences.edit { putBoolean("60fps", enabled) }
+        highFrameRate = enabled
+        notifyChanged()
+    }
+
+    fun setDiagnostics(stats: Boolean, hardware: Boolean) {
+        preferences.edit {
+            putBoolean("stats", stats)
+            putBoolean("hardware", hardware)
+        }
+        showRenderStats = stats
+        hardwareCanvas = hardware
+        notifyChanged()
+    }
 
     private val listeners = CopyOnWriteArraySet<Listener>()
 

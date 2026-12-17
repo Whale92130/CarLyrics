@@ -19,14 +19,32 @@ data class TrackInfo(
     val playbackUpdatedAtElapsedMillis: Long,
     val albumColors: List<Int> = emptyList(),
     val lyrics: LyricsState = LyricsState.Loading,
-    val lyricsSavedOnDevice: Boolean = false
+    val lyricsSavedOnDevice: Boolean = false,
+    val showPause: Boolean = isPlaying,
+    private val refreshDeltaMillis: Long = 0L
 ) {
-    val lookupKey: String
-        get() = listOf(
-            normalize(title),
-            normalize(artist),
-            durationMillis?.let { ((it + 500L) / 1_000L).toString() }.orEmpty()
-        ).joinToString("|")
+    val lookupKey: String = listOf(
+        normalize(title),
+        normalize(artist),
+        durationMillis?.let { ((it + 500L) / 1_000L).toString() }.orEmpty()
+    ).joinToString("|")
+
+    // Only a periodic poll can ease a tiny clock discrepancy. Controller events (including
+    // explicit seeks), pauses, recording changes and speed changes always take effect immediately.
+    internal fun refreshedFrom(previous: TrackInfo, now: Long): TrackInfo {
+        if (previous.lookupKey != lookupKey) return this
+        val position = estimatedPositionMillis(now) ?: return this
+        val delta = if (isPlaying && previous.isPlaying && playbackSpeed == previous.playbackSpeed &&
+            playbackSpeed >= .5f) previous.estimatedPositionMillis(now)?.minus(position) else null
+        return copy(playbackPositionMillis = position, playbackUpdatedAtElapsedMillis = now,
+            refreshDeltaMillis = delta?.takeIf { it in -80L..80L } ?: 0L)
+    }
+
+    internal fun visualCorrection(now: Long): Long {
+        if (!isPlaying || refreshDeltaMillis == 0L) return 0L
+        val remaining = (400L - (now - playbackUpdatedAtElapsedMillis)).coerceIn(0L, 400L)
+        return refreshDeltaMillis * remaining / 400L
+    }
 
     fun estimatedPositionMillis(nowElapsedMillis: Long): Long? {
         val position = playbackPositionMillis ?: return null
@@ -75,7 +93,7 @@ object MediaState {
 private fun normalize(value: String?): String =
     stripLosslessSuffix(value)
         ?.lowercase()
-        ?.replace(Regex("\\s+"), " ")
+        ?.replace(WHITESPACE, " ")
         .orEmpty()
 
 private fun stripLosslessSuffix(value: String?): String? =
@@ -85,5 +103,6 @@ private fun stripLosslessSuffix(value: String?): String? =
         ?.trim()
         ?.takeIf { it.isNotEmpty() }
 
+private val WHITESPACE = Regex("\\s+")
 private val LOSSLESS_SUFFIX_REGEX =
     Regex("""(?i)(?:\s*[-|/.•·]\s*|\s+)\(?lossless\)?$""")

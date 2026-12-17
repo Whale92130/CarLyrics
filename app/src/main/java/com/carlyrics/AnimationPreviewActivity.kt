@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
@@ -20,6 +22,10 @@ import androidx.core.view.WindowInsetsCompat
 import com.carlyrics.car.AnimationCatalog
 import com.carlyrics.car.AnimatedSong
 import com.carlyrics.car.LyricFlow
+import com.carlyrics.car.FramePacer
+import com.carlyrics.car.LyricsDisplaySettings
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import com.carlyrics.media.MediaState
 
 class AnimationPreviewView(context: Context, attrs: AttributeSet) : View(context, attrs) {
@@ -66,8 +72,16 @@ class AnimationPreviewActivity : AppCompatActivity() {
     private var lastTick = 0L
     private var lastSecond = -1L
     private var lastStatus = 0
-    private val tick = Runnable { render() }
-    private val listener = MediaState.Listener { runOnUiThread { if (follow.isChecked) render() } }
+    private val loader = Executors.newSingleThreadExecutor()
+    private var loading: Future<*>? = null
+    private var selected: AnimatedSong? = null
+    private var loadGeneration = 0
+    private val clock = Handler(Looper.getMainLooper())
+    private var resumed = false
+    private val pacer = FramePacer()
+    private val tick = Runnable { if (resumed) render(scheduled = true) }
+    private val listener = MediaState.Listener { runOnUiThread { if (resumed && follow.isChecked) render() } }
+    private val settings = LyricsDisplaySettings.Listener { runOnUiThread { if (resumed) render() } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,6 +95,19 @@ class AnimationPreviewActivity : AppCompatActivity() {
         panel = findViewById(R.id.preview_canvas)
         time = findViewById(R.id.preview_time)
         status = findViewById(R.id.preview_status)
+        status.setOnLongClickListener {
+            val options = booleanArrayOf(LyricsDisplaySettings.showRenderStats, LyricsDisplaySettings.hardwareCanvas)
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Android Auto rendering")
+                .setMultiChoiceItems(arrayOf("Show performance stats", "Try GPU on next connection"),
+                    options) { _, index, checked -> options[index] = checked }
+                .setPositiveButton(android.R.string.ok) { _, _ ->
+                    LyricsDisplaySettings.setDiagnostics(options[0], options[1])
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+            true
+        }
         play = findViewById(R.id.preview_play)
         follow = findViewById(R.id.preview_follow)
         seek = findViewById(R.id.preview_seek)
@@ -143,14 +170,22 @@ class AnimationPreviewActivity : AppCompatActivity() {
         super.onResume()
         if (!::demo.isInitialized) return
         lastTick = SystemClock.elapsedRealtime()
+        resumed = true
         MediaState.observe(listener)
-        render()
+        LyricsDisplaySettings.observe(settings)
     }
 
     override fun onPause() {
+        resumed = false
         MediaState.stopObserving(listener)
-        panel.removeCallbacks(tick)
+        LyricsDisplaySettings.stopObserving(settings)
+        clock.removeCallbacks(tick)
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        loader.shutdownNow()
+        super.onDestroy()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -161,8 +196,11 @@ class AnimationPreviewActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
     }
 
-    private fun render() {
-        panel.removeCallbacks(tick)
+    private fun render(scheduled: Boolean = false) {
+        if (!resumed) return
+        clock.removeCallbacks(tick)
+        if (!scheduled) pacer.reanchor()
+        val start = SystemClock.uptimeMillis()
         val now = SystemClock.elapsedRealtime()
         val live = follow.isChecked
         val track = MediaState.current
@@ -172,13 +210,36 @@ class AnimationPreviewActivity : AppCompatActivity() {
         }
         lastTick = now
         val song = if (live) catalog.match(track) else demo
-        val flow = catalog.rendererFor(song)
+        if (selected !== song) {
+            selected = song
+            val generation = ++loadGeneration
+            loading?.cancel(false)
+            loading = null
+            panel.flow = null
+            if (song != null) {
+                // Only the loader touches the renderer cache. Transfer completed flows to the UI.
+                loading = loader.submit {
+                    val prepared = catalog.rendererFor(song)
+                    clock.post {
+                        if (!isDestroyed && generation == loadGeneration) {
+                            loading = null
+                            panel.flow = prepared
+                            lastTick = SystemClock.elapsedRealtime()
+                            render()
+                        }
+                    }
+                }
+            }
+        }
+        if (loading != null) return
+        val flow = panel.flow
         val position = when {
             flow == null -> null
-            live -> song?.positionFor(track, now)
+            live -> song?.positionFor(track, now)?.let {
+                (it + (track?.visualCorrection(now) ?: 0L)).coerceIn(0L, song.duration - 1)
+            }
             else -> demoMs
         }
-        panel.flow = flow
         panel.position = position
         val duration = song?.duration ?: 0L
         if (seek.max != duration.toInt()) {
@@ -218,6 +279,11 @@ class AnimationPreviewActivity : AppCompatActivity() {
         }
         val moving = if (live) position != null && track?.isPlaying == true && track.playbackSpeed > 0
             else position != null && running && !dragging
-        if (moving) panel.postDelayed(tick, 33L)
+        if (moving) {
+            val still = (!live || (track?.playbackSpeed ?: 0f) <= 2f) &&
+                flow != null && position != null && flow.isStationary(position)
+            val rate = if (still) 10 else LyricsDisplaySettings.targetFps
+            clock.postAtTime(tick, pacer.next(start, SystemClock.uptimeMillis(), rate))
+        } else pacer.reset()
     }
 }

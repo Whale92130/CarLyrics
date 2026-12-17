@@ -18,12 +18,16 @@ import com.carlyrics.R
  * Car-side screen for the map surface. The template intentionally has no pane or
  * navigation info so lyrics are rendered only by [LyricsSurfaceCallback].
  */
-class LyricsScreen(carContext: CarContext) : Screen(carContext) {
+class LyricsScreen(carContext: CarContext, worker: android.os.Handler = CarRenderThread.handler) : Screen(carContext) {
 
-    private val surfaceCallback = LyricsSurfaceCallback(carContext)
+    private val surfaceCallback = LyricsSurfaceCallback(carContext, worker)
 
     init {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onDestroy(owner: LifecycleOwner) {
+                surfaceCallback.close()
+            }
+
             override fun onStart(owner: LifecycleOwner) {
                 registerSurfaceCallback()
             }

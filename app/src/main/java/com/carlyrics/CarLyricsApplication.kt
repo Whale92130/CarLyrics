@@ -13,6 +13,7 @@ class CarLyricsApplication : Application() {
         super.onCreate()
         AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
         DynamicColors.applyToActivitiesIfAvailable(this)
+        com.carlyrics.car.LyricsDisplaySettings.initialize(this)
         enableFirebaseDatabasePersistence()
     }
 
