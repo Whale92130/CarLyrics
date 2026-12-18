@@ -1,0 +1,24 @@
+{
+  "id": "maroon-5-cold",
+  "title": "Cold (feat. Future)",
+  "artist": "Maroon 5, Future",
+  "title_aliases": [
+    "Cold"
+  ],
+  "artist_aliases": [
+    "Maroon 5",
+    "Maroon 5 feat. Future"
+  ],
+  "duration_ms": 233880,
+  "palette": {
+    "WHITE": "#F6FCFF",
+    "ICE": "#40DCF5",
+    "SUN": "#F488CD",
+    "FIRE": "#FFA0B2",
+    "VIOLET": "#AAB8EA",
+    "ROSE": "#C89CEC"
+  },
+  "levels": "maroon-5-cold.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

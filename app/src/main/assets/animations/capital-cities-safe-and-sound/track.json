@@ -1,0 +1,17 @@
+{
+  "id": "capital-cities-safe-and-sound",
+  "title": "Safe and Sound",
+  "artist": "Capital Cities",
+  "duration_ms": 192820,
+  "palette": {
+    "WHITE": "#FFF7E3",
+    "ICE": "#54DED2",
+    "SUN": "#FFAF46",
+    "FIRE": "#FF854C",
+    "VIOLET": "#99C7ED",
+    "ROSE": "#FFE28A"
+  },
+  "levels": "capital-cities-safe-and-sound.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

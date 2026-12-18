@@ -1,0 +1,39 @@
+{
+  "id": "zedd-clarity",
+  "title": "Clarity",
+  "artist": "Zedd, Foxes",
+  "title_aliases": [
+    "Clarity (feat. Foxes)"
+  ],
+  "artist_aliases": [
+    "Zedd",
+    "Zedd feat. Foxes"
+  ],
+  "duration_ms": 271470,
+  "palette": {
+    "WHITE": "#F1F9FF",
+    "ICE": "#6CAFFF",
+    "SUN": "#62EDAC",
+    "FIRE": "#A0F7CF",
+    "VIOLET": "#A4A9FF",
+    "ROSE": "#97DEFA"
+  },
+  "spark": {
+    "fill": "SUN",
+    "rim": "ICE",
+    "emphasis": "#10285C",
+    "windows_ms": [
+      [
+        69340,
+        114340
+      ],
+      [
+        211840,
+        256840
+      ]
+    ]
+  },
+  "levels": "zedd-clarity.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

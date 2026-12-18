@@ -1,0 +1,21 @@
+{
+  "id": "katy-perry-hot-n-cold",
+  "title": "Hot N Cold",
+  "artist": "Katy Perry",
+  "title_aliases": [
+    "Hot 'n' Cold",
+    "Hot n' Cold"
+  ],
+  "duration_ms": 220300,
+  "palette": {
+    "WHITE": "#FFF5EA",
+    "ICE": "#81CCFF",
+    "SUN": "#FF6585",
+    "FIRE": "#FF8167",
+    "VIOLET": "#98B8FF",
+    "ROSE": "#FF91AF"
+  },
+  "levels": "katy-perry-hot-n-cold.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

@@ -1,0 +1,20 @@
+{
+  "id": "tove-lo-habits-stay-high",
+  "title": "Habits (Stay High)",
+  "artist": "Tove Lo",
+  "title_aliases": [
+    "Habits"
+  ],
+  "duration_ms": 209470,
+  "palette": {
+    "WHITE": "#FFF6FA",
+    "ICE": "#B597FF",
+    "SUN": "#F564AC",
+    "FIRE": "#FF8E9F",
+    "VIOLET": "#8EB0E8",
+    "ROSE": "#F799C8"
+  },
+  "levels": "tove-lo-habits-stay-high.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

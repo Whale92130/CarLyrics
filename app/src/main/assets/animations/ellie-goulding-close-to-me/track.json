@@ -1,0 +1,27 @@
+{
+  "id": "ellie-goulding-close-to-me",
+  "title": "Close To Me",
+  "artist": "Ellie Goulding, Diplo, Swae Lee",
+  "title_aliases": [
+    "Close To Me (feat. Swae Lee)",
+    "Close To Me (with Diplo feat. Swae Lee)"
+  ],
+  "artist_aliases": [
+    "Ellie Goulding",
+    "Ellie Goulding, Diplo",
+    "Ellie Goulding & Diplo feat. Swae Lee",
+    "Ellie Goulding, Swae Lee, Diplo"
+  ],
+  "duration_ms": 182740,
+  "palette": {
+    "WHITE": "#EFF9FF",
+    "ICE": "#66B3FF",
+    "SUN": "#A9E5FF",
+    "FIRE": "#83CCFF",
+    "VIOLET": "#9DAFFF",
+    "ROSE": "#C6D7FF"
+  },
+  "levels": "ellie-goulding-close-to-me.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

@@ -1,0 +1,41 @@
+{
+  "id": "don-toliver-lose-my-mind",
+  "title": "Lose My Mind (From F1® The Movie)",
+  "artist": "Don Toliver, Doja Cat",
+  "title_aliases": [
+    "Lose My Mind (From F1 The Movie)",
+    "Lose My Mind",
+    "Lose My Mind (feat. Doja Cat)",
+    "Lose My Mind (feat. Doja Cat) [From F1 The Movie]",
+    "Lose My Mind (feat. Doja Cat) [From F1® The Movie]",
+    "Lose My Mind - From F1® The Movie"
+  ],
+  "artist_aliases": [
+    "Don Toliver",
+    "Don Toliver feat. Doja Cat",
+    "Don Toliver, Doja Cat, F1 The Album"
+  ],
+  "duration_ms": 208930,
+  "palette": {
+    "WHITE": "#FFF6ED",
+    "ICE": "#FF7852",
+    "SUN": "#FFC162",
+    "FIRE": "#FF9F66",
+    "VIOLET": "#E6A1A2",
+    "ROSE": "#FF9283"
+  },
+  "spark": {
+    "fill": "SUN",
+    "rim": "ICE",
+    "emphasis": "#4C1422",
+    "windows_ms": [
+      [
+        52520,
+        87430
+      ]
+    ]
+  },
+  "levels": "don-toliver-lose-my-mind.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

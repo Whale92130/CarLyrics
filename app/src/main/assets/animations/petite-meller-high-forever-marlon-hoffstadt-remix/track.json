@@ -1,0 +1,40 @@
+{
+  "id": "petite-meller-high-forever-marlon-hoffstadt-remix",
+  "title": "High Forever - Marlon Hoffstadt Remix",
+  "artist": "Petite Meller, Marlon Hoffstadt",
+  "title_aliases": [
+    "High Forever (Marlon Hoffstadt Remix) (from Cyberpunk: Edgerunners 2)",
+    "High Forever - Marlon Hoffstadt Remix (from Cyberpunk: Edgerunners 2)"
+  ],
+  "artist_aliases": [
+    "Petite Meller",
+    "Marlon Hoffstadt, Petite Meller"
+  ],
+  "duration_ms": 229290,
+  "palette": {
+    "WHITE": "#EFFDFF",
+    "ICE": "#32DCFF",
+    "SUN": "#FFE24B",
+    "FIRE": "#FF893A",
+    "VIOLET": "#8FAAFF",
+    "ROSE": "#FF5188"
+  },
+  "spark": {
+    "fill": "SUN",
+    "rim": "ICE",
+    "emphasis": "#003A59",
+    "windows_ms": [
+      [
+        37190,
+        86740
+      ],
+      [
+        136285,
+        185835
+      ]
+    ]
+  },
+  "levels": "petite-meller-high-forever-marlon-hoffstadt-remix.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

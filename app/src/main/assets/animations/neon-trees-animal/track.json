@@ -1,0 +1,17 @@
+{
+  "id": "neon-trees-animal",
+  "title": "Animal",
+  "artist": "Neon Trees",
+  "duration_ms": 212480,
+  "palette": {
+    "WHITE": "#EAFDFF",
+    "ICE": "#55DCE6",
+    "SUN": "#FF87BB",
+    "FIRE": "#FF749B",
+    "VIOLET": "#82BCD0",
+    "ROSE": "#F7A4CA"
+  },
+  "levels": "neon-trees-animal.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

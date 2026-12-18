@@ -1,0 +1,28 @@
+{
+  "id": "kendrick-lamar-all-the-stars",
+  "title": "All The Stars (with SZA)",
+  "artist": "Kendrick Lamar, SZA",
+  "title_aliases": [
+    "All The Stars",
+    "All The Stars (with SZA) - From \"Black Panther: The Album\"",
+    "All The Stars (with SZA) - From Black Panther: The Album",
+    "All The Stars (feat. SZA)"
+  ],
+  "artist_aliases": [
+    "Kendrick Lamar",
+    "Kendrick Lamar feat. SZA",
+    "SZA, Kendrick Lamar"
+  ],
+  "duration_ms": 232230,
+  "palette": {
+    "WHITE": "#FFFAF5",
+    "ICE": "#FFE1AD",
+    "SUN": "#E4E9FF",
+    "FIRE": "#FFB584",
+    "VIOLET": "#CEACFF",
+    "ROSE": "#C3CCF2"
+  },
+  "levels": "kendrick-lamar-all-the-stars.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

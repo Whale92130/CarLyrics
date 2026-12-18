@@ -1,0 +1,20 @@
+{
+  "id": "kesha-your-love-is-my-drug",
+  "title": "Your Love Is My Drug",
+  "artist": "Kesha",
+  "artist_aliases": [
+    "Ke$ha"
+  ],
+  "duration_ms": 186880,
+  "palette": {
+    "WHITE": "#FFF8ED",
+    "ICE": "#CBA5FF",
+    "SUN": "#FBD270",
+    "FIRE": "#FFB756",
+    "VIOLET": "#A992FF",
+    "ROSE": "#E7B7DD"
+  },
+  "levels": "kesha-your-love-is-my-drug.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

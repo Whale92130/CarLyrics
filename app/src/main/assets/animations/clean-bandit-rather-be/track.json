@@ -1,0 +1,24 @@
+{
+  "id": "clean-bandit-rather-be",
+  "title": "Rather Be (feat. Jess Glynne)",
+  "artist": "Clean Bandit, Jess Glynne",
+  "title_aliases": [
+    "Rather Be"
+  ],
+  "artist_aliases": [
+    "Clean Bandit",
+    "Clean Bandit feat. Jess Glynne"
+  ],
+  "duration_ms": 227820,
+  "palette": {
+    "WHITE": "#F0FEFF",
+    "ICE": "#5CE5CF",
+    "SUN": "#FFDF6D",
+    "FIRE": "#FF988D",
+    "VIOLET": "#94CEFF",
+    "ROSE": "#A8F9A2"
+  },
+  "levels": "clean-bandit-rather-be.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

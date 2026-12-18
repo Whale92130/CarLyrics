@@ -1,0 +1,17 @@
+{
+  "id": "tame-impala-the-less-i-know-the-better",
+  "title": "The Less I Know The Better",
+  "artist": "Tame Impala",
+  "duration_ms": 216270,
+  "palette": {
+    "WHITE": "#FAF4FF",
+    "ICE": "#C5A8FE",
+    "SUN": "#FF607C",
+    "FIRE": "#FF8050",
+    "VIOLET": "#A88AF6",
+    "ROSE": "#FF97C2"
+  },
+  "levels": "tame-impala-the-less-i-know-the-better.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

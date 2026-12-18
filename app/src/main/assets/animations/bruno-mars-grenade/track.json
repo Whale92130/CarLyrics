@@ -1,0 +1,17 @@
+{
+  "id": "bruno-mars-grenade",
+  "title": "Grenade",
+  "artist": "Bruno Mars",
+  "duration_ms": 222440,
+  "palette": {
+    "WHITE": "#FFFAEC",
+    "ICE": "#FFE8AF",
+    "SUN": "#FFBC36",
+    "FIRE": "#FF9651",
+    "VIOLET": "#E5C38E",
+    "ROSE": "#FFCC65"
+  },
+  "levels": "bruno-mars-grenade.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

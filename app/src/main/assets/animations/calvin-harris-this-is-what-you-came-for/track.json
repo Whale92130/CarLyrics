@@ -1,0 +1,43 @@
+{
+  "id": "calvin-harris-this-is-what-you-came-for",
+  "title": "This Is What You Came For",
+  "artist": "Calvin Harris, Rihanna",
+  "title_aliases": [
+    "This Is What You Came For (feat. Rihanna)"
+  ],
+  "artist_aliases": [
+    "Calvin Harris",
+    "Calvin Harris feat. Rihanna"
+  ],
+  "duration_ms": 222000,
+  "palette": {
+    "WHITE": "#FFF6EC",
+    "ICE": "#46DABE",
+    "SUN": "#FFA15E",
+    "FIRE": "#FF7855",
+    "VIOLET": "#85E7D0",
+    "ROSE": "#FFC694"
+  },
+  "spark": {
+    "fill": "SUN",
+    "rim": "ICE",
+    "emphasis": "#073D38",
+    "windows_ms": [
+      [
+        46450,
+        77418
+      ],
+      [
+        123870,
+        154838
+      ],
+      [
+        185805,
+        216773
+      ]
+    ]
+  },
+  "levels": "calvin-harris-this-is-what-you-came-for.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

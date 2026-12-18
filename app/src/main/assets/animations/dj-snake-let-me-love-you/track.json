@@ -1,0 +1,39 @@
+{
+  "id": "dj-snake-let-me-love-you",
+  "title": "Let Me Love You",
+  "artist": "DJ Snake, Justin Bieber",
+  "title_aliases": [
+    "Let Me Love You (feat. Justin Bieber)"
+  ],
+  "artist_aliases": [
+    "DJ Snake",
+    "DJ Snake feat. Justin Bieber"
+  ],
+  "duration_ms": 206120,
+  "palette": {
+    "WHITE": "#F6FCFF",
+    "ICE": "#94DEFA",
+    "SUN": "#F4C578",
+    "FIRE": "#FFAE68",
+    "VIOLET": "#81C9D8",
+    "ROSE": "#FFE2B0"
+  },
+  "spark": {
+    "fill": "SUN",
+    "rim": "ICE",
+    "emphasis": "#153656",
+    "windows_ms": [
+      [
+        67340,
+        86540
+      ],
+      [
+        144140,
+        163340
+      ]
+    ]
+  },
+  "levels": "dj-snake-let-me-love-you.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

@@ -1,0 +1,43 @@
+{
+  "id": "calvin-harris-outside",
+  "title": "Outside (feat. Ellie Goulding)",
+  "artist": "Calvin Harris, Ellie Goulding",
+  "title_aliases": [
+    "Outside"
+  ],
+  "artist_aliases": [
+    "Calvin Harris",
+    "Calvin Harris feat. Ellie Goulding"
+  ],
+  "duration_ms": 227320,
+  "palette": {
+    "WHITE": "#F1F8FF",
+    "ICE": "#C4D7EC",
+    "SUN": "#75C7FF",
+    "FIRE": "#96DBFF",
+    "VIOLET": "#B2B0FA",
+    "ROSE": "#9ABEF4"
+  },
+  "spark": {
+    "fill": "SUN",
+    "rim": "ICE",
+    "emphasis": "#192949",
+    "windows_ms": [
+      [
+        69448,
+        84448
+      ],
+      [
+        144448,
+        159448
+      ],
+      [
+        193198,
+        223198
+      ]
+    ]
+  },
+  "levels": "calvin-harris-outside.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

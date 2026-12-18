@@ -1,0 +1,17 @@
+{
+  "id": "rod-wave-married-next-year",
+  "title": "Married Next Year",
+  "artist": "Rod Wave",
+  "duration_ms": 190720,
+  "palette": {
+    "WHITE": "#FFFAEE",
+    "ICE": "#FF7290",
+    "SUN": "#FFCC59",
+    "FIRE": "#FF5F6F",
+    "VIOLET": "#6DDBBF",
+    "ROSE": "#FF97D8"
+  },
+  "levels": "rod-wave-married-next-year.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

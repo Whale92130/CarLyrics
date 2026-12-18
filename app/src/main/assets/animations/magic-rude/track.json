@@ -1,0 +1,20 @@
+{
+  "id": "magic-rude",
+  "title": "Rude",
+  "artist": "MAGIC!",
+  "artist_aliases": [
+    "MAGIC"
+  ],
+  "duration_ms": 224880,
+  "palette": {
+    "WHITE": "#FFFDE9",
+    "ICE": "#FFF225",
+    "SUN": "#FFF6AA",
+    "FIRE": "#FFC548",
+    "VIOLET": "#F1DB59",
+    "ROSE": "#FFFF86"
+  },
+  "levels": "magic-rude.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

@@ -1,0 +1,20 @@
+{
+  "id": "black-eyed-peas-meet-me-halfway",
+  "title": "Meet Me Halfway",
+  "artist": "Black Eyed Peas",
+  "artist_aliases": [
+    "The Black Eyed Peas"
+  ],
+  "duration_ms": 284450,
+  "palette": {
+    "WHITE": "#F1FFF2",
+    "ICE": "#7DFB94",
+    "SUN": "#75ECCC",
+    "FIRE": "#C6FFAB",
+    "VIOLET": "#7ACAC0",
+    "ROSE": "#56DA83"
+  },
+  "levels": "black-eyed-peas-meet-me-halfway.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

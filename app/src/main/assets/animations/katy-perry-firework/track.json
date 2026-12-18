@@ -1,0 +1,36 @@
+{
+  "id": "katy-perry-firework",
+  "title": "Firework",
+  "artist": "Katy Perry",
+  "duration_ms": 228181,
+  "palette": {
+    "WHITE": "#FFF5FB",
+    "ICE": "#90C4FF",
+    "SUN": "#FFACCA",
+    "FIRE": "#FF87AD",
+    "VIOLET": "#A8ABFF",
+    "ROSE": "#FFD5E1"
+  },
+  "spark": {
+    "fill": "SUN",
+    "rim": "ICE",
+    "emphasis": "#192A54",
+    "windows_ms": [
+      [
+        70090,
+        85575
+      ],
+      [
+        132025,
+        161060
+      ],
+      [
+        193960,
+        223000
+      ]
+    ]
+  },
+  "levels": "katy-perry-firework.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

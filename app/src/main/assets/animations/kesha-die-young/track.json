@@ -1,0 +1,35 @@
+{
+  "id": "kesha-die-young",
+  "title": "Die Young",
+  "artist": "Kesha",
+  "artist_aliases": [
+    "Ke$ha"
+  ],
+  "duration_ms": 211900,
+  "palette": {
+    "WHITE": "#FFF6F6",
+    "ICE": "#4AE9D3",
+    "SUN": "#FF995E",
+    "FIRE": "#FF754D",
+    "VIOLET": "#FF6BB5",
+    "ROSE": "#FF8C9C"
+  },
+  "spark": {
+    "fill": "SUN",
+    "rim": "ICE",
+    "emphasis": "#073842",
+    "windows_ms": [
+      [
+        37520,
+        52520
+      ],
+      [
+        112520,
+        127520
+      ]
+    ]
+  },
+  "levels": "kesha-die-young.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

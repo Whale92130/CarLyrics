@@ -1,0 +1,35 @@
+{
+  "id": "black-eyed-peas-i-gotta-feeling",
+  "title": "I Gotta Feeling",
+  "artist": "Black Eyed Peas",
+  "artist_aliases": [
+    "The Black Eyed Peas"
+  ],
+  "duration_ms": 289170,
+  "palette": {
+    "WHITE": "#EFFFF6",
+    "ICE": "#6CDCB2",
+    "SUN": "#5DF982",
+    "FIRE": "#B8FF79",
+    "VIOLET": "#8AECCB",
+    "ROSE": "#A1FFB3"
+  },
+  "spark": {
+    "fill": "SUN",
+    "rim": "ICE",
+    "emphasis": "#063B32",
+    "windows_ms": [
+      [
+        90010,
+        149070
+      ],
+      [
+        225010,
+        285010
+      ]
+    ]
+  },
+  "levels": "black-eyed-peas-i-gotta-feeling.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

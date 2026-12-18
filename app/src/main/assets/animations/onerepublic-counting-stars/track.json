@@ -1,0 +1,39 @@
+{
+  "id": "onerepublic-counting-stars",
+  "title": "Counting Stars",
+  "artist": "OneRepublic",
+  "artist_aliases": [
+    "One Republic"
+  ],
+  "duration_ms": 256970,
+  "palette": {
+    "WHITE": "#FFF6E8",
+    "ICE": "#FFE6AC",
+    "SUN": "#FF9754",
+    "FIRE": "#FF7546",
+    "VIOLET": "#EFC486",
+    "ROSE": "#FFB881"
+  },
+  "spark": {
+    "fill": "SUN",
+    "rim": "ICE",
+    "emphasis": "#422105",
+    "windows_ms": [
+      [
+        77540,
+        109015
+      ],
+      [
+        148355,
+        179830
+      ],
+      [
+        206390,
+        237865
+      ]
+    ]
+  },
+  "levels": "onerepublic-counting-stars.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

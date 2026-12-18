@@ -1,0 +1,17 @@
+{
+  "id": "rihanna-dont-stop-the-music",
+  "title": "Don't Stop The Music",
+  "artist": "Rihanna",
+  "duration_ms": 267200,
+  "palette": {
+    "WHITE": "#F2FFFF",
+    "ICE": "#35D3DC",
+    "SUN": "#E7ECF5",
+    "FIRE": "#5FF6EF",
+    "VIOLET": "#87BDCE",
+    "ROSE": "#B5E8EF"
+  },
+  "levels": "rihanna-dont-stop-the-music.levels",
+  "bands": 19,
+  "frame_ms": 40
+}

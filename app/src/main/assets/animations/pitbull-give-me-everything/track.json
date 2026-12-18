@@ -1,0 +1,47 @@
+{
+  "id": "pitbull-give-me-everything",
+  "title": "Give Me Everything (feat. Nayer)",
+  "artist": "Pitbull, AFROJACK, Ne-Yo, Nayer",
+  "title_aliases": [
+    "Give Me Everything",
+    "Give Me Everything (feat. Ne-Yo, Afrojack & Nayer)",
+    "Give Me Everything (feat. Ne-Yo, Afrojack, Nayer)"
+  ],
+  "artist_aliases": [
+    "Pitbull",
+    "Pitbull, Ne-Yo, Afrojack, Nayer",
+    "Pitbull feat. Ne-Yo, Afrojack & Nayer",
+    "Pitbull, Afrojack, Ne-Yo"
+  ],
+  "duration_ms": 252360,
+  "palette": {
+    "WHITE": "#FFF4E6",
+    "ICE": "#FF795F",
+    "SUN": "#FFC762",
+    "FIRE": "#FF9653",
+    "VIOLET": "#FFBBA4",
+    "ROSE": "#FF7A81"
+  },
+  "spark": {
+    "fill": "SUN",
+    "rim": "ICE",
+    "emphasis": "#441326",
+    "windows_ms": [
+      [
+        44755,
+        59640
+      ],
+      [
+        126615,
+        141500
+      ],
+      [
+        208475,
+        223360
+      ]
+    ]
+  },
+  "levels": "pitbull-give-me-everything.levels",
+  "bands": 19,
+  "frame_ms": 40
+}
