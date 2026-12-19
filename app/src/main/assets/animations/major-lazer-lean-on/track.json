@@ -23,25 +23,6 @@
     "VIOLET": "#BFA2FF",
     "ROSE": "#FF8BB4"
   },
-  "spark": {
-    "fill": "SUN",
-    "rim": "ICE",
-    "emphasis": "#14143D",
-    "windows_ms": [
-      [
-        49040,
-        68630
-      ],
-      [
-        107815,
-        127407
-      ],
-      [
-        132305,
-        151897
-      ]
-    ]
-  },
   "levels": "major-lazer-lean-on.levels",
   "bands": 19,
   "frame_ms": 40

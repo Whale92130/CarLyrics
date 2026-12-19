@@ -18,21 +18,6 @@
     "VIOLET": "#81C9D8",
     "ROSE": "#FFE2B0"
   },
-  "spark": {
-    "fill": "SUN",
-    "rim": "ICE",
-    "emphasis": "#153656",
-    "windows_ms": [
-      [
-        67340,
-        86540
-      ],
-      [
-        144140,
-        163340
-      ]
-    ]
-  },
   "levels": "dj-snake-let-me-love-you.levels",
   "bands": 19,
   "frame_ms": 40

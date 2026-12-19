@@ -6,6 +6,11 @@
     <string name="preview_pause">Pause demo</string>
     <string name="preview_replay">Replay demo</string>
     <string name="preview_follow">Follow music player</string>
+    <string name="preview_offset">Lyric offset · %1$s s</string>
+    <string name="preview_later">Later\n−0.1 s</string>
+    <string name="preview_earlier">Earlier\n+0.1 s</string>
+    <string name="preview_reset">Reset</string>
+    <string name="preview_offset_hint">Saved for this song on your phone and used in Android Auto.</string>
     <string name="preview_demo">Silent demo · Drag to seek. Your music keeps playing independently.</string>
     <string name="preview_waiting">Waiting for a supported recording. Enable notification access in Car Lyrics and start playback.</string>
     <string name="preview_live">Following your player · Use your music app to pause or seek.</string>

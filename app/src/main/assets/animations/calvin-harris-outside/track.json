@@ -18,25 +18,6 @@
     "VIOLET": "#B2B0FA",
     "ROSE": "#9ABEF4"
   },
-  "spark": {
-    "fill": "SUN",
-    "rim": "ICE",
-    "emphasis": "#192949",
-    "windows_ms": [
-      [
-        69448,
-        84448
-      ],
-      [
-        144448,
-        159448
-      ],
-      [
-        193198,
-        223198
-      ]
-    ]
-  },
   "levels": "calvin-harris-outside.levels",
   "bands": 19,
   "frame_ms": 40

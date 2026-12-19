@@ -13,6 +13,7 @@ import androidx.car.app.testing.TestAppManager
 import androidx.car.app.testing.TestCarContext
 import com.carlyrics.media.MediaState
 import com.carlyrics.media.TrackInfo
+import com.carlyrics.media.SpecialTracks
 import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -69,6 +70,12 @@ class SongRenderTest {
                     val track = TrackInfo(song.title, song.artist, null, song.duration,
                         playbackPositionMillis = 0L, playbackSpeed = 0f, playbackUpdatedAtElapsedMillis = 0L)
                     check(catalog.match(track) === song)
+                    if (SpecialTracks.isMarriedNextYear(track)) {
+                        MediaState.set(track)
+                        looper.idle()
+                        callback.onClick(area.exactCenterX(), area.top + area.height() * .42f)
+                        looper.idle()
+                    }
                     val score = requireNotNull(catalog.rendererFor(song)).score
                     fun seek(ms: Long) {
                         MediaState.set(track.copy(playbackPositionMillis = ms))

@@ -18,25 +18,6 @@
     "VIOLET": "#85E7D0",
     "ROSE": "#FFC694"
   },
-  "spark": {
-    "fill": "SUN",
-    "rim": "ICE",
-    "emphasis": "#073D38",
-    "windows_ms": [
-      [
-        46450,
-        77418
-      ],
-      [
-        123870,
-        154838
-      ],
-      [
-        185805,
-        216773
-      ]
-    ]
-  },
   "levels": "calvin-harris-this-is-what-you-came-for.levels",
   "bands": 19,
   "frame_ms": 40

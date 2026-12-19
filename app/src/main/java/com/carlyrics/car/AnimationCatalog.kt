@@ -50,6 +50,7 @@ internal class AnimationCatalog(private val assets: AssetManager) {
 }
 
 internal class AnimatedSong(val id: String, json: JSONObject) {
+    val offsetKey = "animation:$id"
     val title = json.getString("title")
     val artist = json.getString("artist")
     val duration = json.getLong("duration_ms")

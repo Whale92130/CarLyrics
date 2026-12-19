@@ -19,21 +19,6 @@
     "VIOLET": "#8FAAFF",
     "ROSE": "#FF5188"
   },
-  "spark": {
-    "fill": "SUN",
-    "rim": "ICE",
-    "emphasis": "#003A59",
-    "windows_ms": [
-      [
-        37190,
-        86740
-      ],
-      [
-        136285,
-        185835
-      ]
-    ]
-  },
   "levels": "petite-meller-high-forever-marlon-hoffstadt-remix.levels",
   "bands": 19,
   "frame_ms": 40

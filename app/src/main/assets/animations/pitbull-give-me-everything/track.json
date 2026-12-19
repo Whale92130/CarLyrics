@@ -22,25 +22,6 @@
     "VIOLET": "#FFBBA4",
     "ROSE": "#FF7A81"
   },
-  "spark": {
-    "fill": "SUN",
-    "rim": "ICE",
-    "emphasis": "#441326",
-    "windows_ms": [
-      [
-        44755,
-        59640
-      ],
-      [
-        126615,
-        141500
-      ],
-      [
-        208475,
-        223360
-      ]
-    ]
-  },
   "levels": "pitbull-give-me-everything.levels",
   "bands": 19,
   "frame_ms": 40

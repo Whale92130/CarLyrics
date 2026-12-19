@@ -21,6 +21,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.carlyrics.car.AnimationCatalog
 import com.carlyrics.car.AnimatedSong
+import com.carlyrics.car.CarLyricOffsets
 import com.carlyrics.car.LyricFlow
 import com.carlyrics.car.FramePacer
 import com.carlyrics.car.LyricsDisplaySettings
@@ -66,6 +67,16 @@ class AnimationPreviewActivity : AppCompatActivity() {
     private lateinit var follow: SwitchCompat
     private lateinit var time: TextView
     private lateinit var status: TextView
+    private lateinit var timing: View
+    private lateinit var offsetLabel: TextView
+    private val offsets by lazy { CarLyricOffsets(this) }
+    private var offsetMs = 0L
+    private var offsetDirty = true
+    private var offsetTrackKey: String? = null
+    private val offsetListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        offsetDirty = true
+        clock.post { render() }
+    }
     private var demoMs = 0L
     private var running = true
     private var dragging = false
@@ -95,6 +106,11 @@ class AnimationPreviewActivity : AppCompatActivity() {
         panel = findViewById(R.id.preview_canvas)
         time = findViewById(R.id.preview_time)
         status = findViewById(R.id.preview_status)
+        timing = findViewById(R.id.preview_timing)
+        offsetLabel = findViewById(R.id.preview_offset)
+        findViewById<Button>(R.id.preview_earlier).setOnClickListener { adjust(CarLyricOffsets.STEP_MS) }
+        findViewById<Button>(R.id.preview_later).setOnClickListener { adjust(-CarLyricOffsets.STEP_MS) }
+        findViewById<Button>(R.id.preview_reset).setOnClickListener { adjust(null) }
         status.setOnLongClickListener {
             val options = booleanArrayOf(LyricsDisplaySettings.showRenderStats, LyricsDisplaySettings.hardwareCanvas)
             androidx.appcompat.app.AlertDialog.Builder(this)
@@ -166,17 +182,27 @@ class AnimationPreviewActivity : AppCompatActivity() {
         })
     }
 
+    private fun adjust(step: Long?) {
+        val song = selected ?: return
+        val track = MediaState.current?.takeIf { catalog.match(it) === song }
+        if (follow.isChecked && track == null) return
+        if (step == null) offsets.reset(song) else offsets.adjust(track, song, step)
+    }
+
     override fun onResume() {
         super.onResume()
         if (!::demo.isInitialized) return
         lastTick = SystemClock.elapsedRealtime()
         resumed = true
+        offsetDirty = true
+        offsets.observe(offsetListener)
         MediaState.observe(listener)
         LyricsDisplaySettings.observe(settings)
     }
 
     override fun onPause() {
         resumed = false
+        offsets.stopObserving(offsetListener)
         MediaState.stopObserving(listener)
         LyricsDisplaySettings.stopObserving(settings)
         clock.removeCallbacks(tick)
@@ -211,6 +237,8 @@ class AnimationPreviewActivity : AppCompatActivity() {
         lastTick = now
         val song = if (live) catalog.match(track) else demo
         if (selected !== song) {
+            timing.visibility = View.GONE
+            offsetDirty = true
             selected = song
             val generation = ++loadGeneration
             loading?.cancel(false)
@@ -240,7 +268,15 @@ class AnimationPreviewActivity : AppCompatActivity() {
             }
             else -> demoMs
         }
-        panel.position = position
+        timing.visibility = if (position == null) View.GONE else View.VISIBLE
+        if (offsetDirty || offsetTrackKey != track?.lookupKey) {
+            offsetDirty = false
+            offsetTrackKey = track?.lookupKey
+            offsetMs = offsets.read(track?.takeIf { catalog.match(it) === song }, song)
+            val sign = if (offsetMs > 0) "+" else ""
+            offsetLabel.text = getString(R.string.preview_offset, sign + "%.1f".format(offsetMs / 1000.0))
+        }
+        panel.position = position?.let { (it + offsetMs).coerceIn(0L, requireNotNull(song).duration - 1) }
         val duration = song?.duration ?: 0L
         if (seek.max != duration.toInt()) {
             seek.max = duration.toInt()

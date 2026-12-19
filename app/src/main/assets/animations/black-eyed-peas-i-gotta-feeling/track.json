@@ -14,21 +14,6 @@
     "VIOLET": "#8AECCB",
     "ROSE": "#A1FFB3"
   },
-  "spark": {
-    "fill": "SUN",
-    "rim": "ICE",
-    "emphasis": "#063B32",
-    "windows_ms": [
-      [
-        90010,
-        149070
-      ],
-      [
-        225010,
-        285010
-      ]
-    ]
-  },
   "levels": "black-eyed-peas-i-gotta-feeling.levels",
   "bands": 19,
   "frame_ms": 40

@@ -55,6 +55,7 @@ class LyricsSurfaceCallback(
     private var lyricTapBounds: RectF? = null
     private var getMarriedButtonBounds: RectF? = null
     private var dismissedGetMarriedTrackKey: String? = null
+    private var isMarriedNextYear = false
     private val contentArea = Rect()
     private val stableContent = Rect()
     private val lyricsArea = Rect()
@@ -69,6 +70,13 @@ class LyricsSurfaceCallback(
 
     private val catalog by lazy { AnimationCatalog(context.assets) }
     private val offsets = CarLyricOffsets(context)
+    private var offsetDirty = true
+    private val offsetListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        dispatch {
+            offsetDirty = true
+            requestRender()
+        }
+    }
     private var displayedTrack: TrackInfo? = null
     private var offsetMs = 0L
         set(value) {
@@ -128,6 +136,8 @@ class LyricsSurfaceCallback(
             val previous = this.surfaceContainer
             if (previous == null) {
                 hardware = LyricsDisplaySettings.hardwareCanvas
+                offsetDirty = true
+                offsets.observe(offsetListener)
                 MediaState.observe(trackListener)
                 LyricsDisplaySettings.observe(settingsListener)
             } else if (previous.surface !== surfaceContainer.surface) {
@@ -158,6 +168,7 @@ class LyricsSurfaceCallback(
     override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) = close()
 
     internal fun close() = dispatch {
+        offsets.stopObserving(offsetListener)
         MediaState.stopObserving(trackListener)
         LyricsDisplaySettings.stopObserving(settingsListener)
         worker.removeCallbacks(ticker)
@@ -198,7 +209,9 @@ class LyricsSurfaceCallback(
             }
         }
         if (getMarriedButtonBounds?.contains(x, y) == true) {
-            dismissedGetMarriedTrackKey = MediaState.current?.lookupKey
+            val current = MediaState.current ?: return
+            if (current.lookupKey != displayedTrack?.lookupKey) return
+            dismissedGetMarriedTrackKey = current.lookupKey
             getMarriedButtonBounds = null
             MediaControls.seekToAndPlay(SpecialTracks.MARRIED_NEXT_YEAR_SEEK_MILLIS)
             render()
@@ -219,7 +232,7 @@ class LyricsSurfaceCallback(
                     if (track.lookupKey != displayedTrack?.lookupKey) return
                     showTiming()
                     val step = CarLyricOffsets.STEP_MS
-                    offsetMs = offsets.adjust(track, if (action == TransportAction.Earlier) step else -step)
+                    offsetMs = offsets.adjust(track, catalog.match(track), if (action == TransportAction.Earlier) step else -step)
                     resetLyricTransition()
                 }
             }
@@ -271,10 +284,20 @@ class LyricsSurfaceCallback(
         if (track?.lookupKey != displayedTrack?.lookupKey) {
             timingVisible = false
             worker.removeCallbacks(hideTiming)
-            offsetMs = track?.let(offsets::read) ?: 0L
+            offsetDirty = true
+        }
+        if (offsetDirty) {
+            offsetDirty = false
+            offsetMs = offsets.read(track, catalog.match(track))
+        }
+        if (displayedTrack !== track) {
+            isMarriedNextYear = SpecialTracks.isMarriedNextYear(track)
+            if (dismissedGetMarriedTrackKey != track?.lookupKey) dismissedGetMarriedTrackKey = null
         }
         displayedTrack = track
-        val flow = if (LyricsDisplaySettings.animatedLyricsEnabled) {
+        // The prompt owns the screen until tapped, even for a bundled animation.
+        val showProposal = track != null && isMarriedNextYear && dismissedGetMarriedTrackKey == null
+        val flow = if (!showProposal && LyricsDisplaySettings.animatedLyricsEnabled) {
             catalog.rendererFor(catalog.match(track))
         } else null
         stats = if (LyricsDisplaySettings.showRenderStats) stats ?: RenderStats() else null
@@ -301,7 +324,6 @@ class LyricsSurfaceCallback(
                 resetLyricTransition()
                 lyricTapBounds = null
                 getMarriedButtonBounds = null
-                dismissedGetMarriedTrackKey = null
                 lyricsArea.set(area)
                 if (shouldShowTransportControls()) {
                     lyricsArea.right -= transportControlsReservedWidth(area).roundToInt()
@@ -322,10 +344,9 @@ class LyricsSurfaceCallback(
             } else {
                 canvas.clipRect(area)
                 configurePaints()
-                if (shouldShowGetMarriedButton(track)) {
+                if (showProposal) {
                     drawGetMarriedButton(canvas, area, track)
                 } else {
-                    if (!SpecialTracks.isMarriedNextYear(track)) dismissedGetMarriedTrackKey = null
                     getMarriedButtonBounds = null
                     drawCenteredLyrics(canvas, area, track)
                 }
@@ -792,10 +813,6 @@ class LyricsSurfaceCallback(
         }
         MARRIED_BUTTON_TEXT_PAINT.textSize = MIN_MARRIED_BUTTON_TEXT_SIZE
     }
-
-    private fun shouldShowGetMarriedButton(track: TrackInfo?): Boolean =
-        SpecialTracks.isMarriedNextYear(track) &&
-            dismissedGetMarriedTrackKey != track?.lookupKey
 
     private fun lyricBounds(
         layout: List<String>,
